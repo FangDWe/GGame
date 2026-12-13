@@ -2,7 +2,8 @@ class_name CombatUnit
 extends RefCounted
 
 const BLEED_DAMAGE_PER_STACK: int = 2
-const POISON_MULTIPLIER: float = 0.75
+const POISON_REDUCTION_PER_STACK: float = 0.05
+const POISON_MAX_REDUCTION: float = 0.60
 
 var unit_name: String = ""
 var hp: int = 1
@@ -14,6 +15,11 @@ var enemy_data: EnemyData = null
 var intent_index: int = 0
 var current_intent: Dictionary = {}
 var death_processed: bool = false
+
+# v2.0 属性计数槽与冻结周期追踪
+var water_gauge: int = 0
+var fire_gauge: int = 0
+var was_frozen_this_cycle: bool = false
 
 
 static func create_player(p_name: String, p_hp: int, p_max_hp: int) -> CombatUnit:
@@ -28,6 +34,9 @@ static func create_player(p_name: String, p_hp: int, p_max_hp: int) -> CombatUni
 	unit.intent_index = 0
 	unit.current_intent = {}
 	unit.death_processed = false
+	unit.water_gauge = 0
+	unit.fire_gauge = 0
+	unit.was_frozen_this_cycle = false
 	return unit
 
 
@@ -44,6 +53,9 @@ static func create_enemy(p_enemy_data: EnemyData) -> CombatUnit:
 	unit.intent_index = 0
 	unit.current_intent = {}
 	unit.death_processed = false
+	unit.water_gauge = 0
+	unit.fire_gauge = 0
+	unit.was_frozen_this_cycle = false
 	unit.refresh_current_intent()
 	return unit
 
@@ -89,24 +101,56 @@ func get_incoming_damage(raw_amount: int) -> int:
 	return raw_amount + get_bleed_bonus_damage()
 
 
+func get_poison_reduction() -> float:
+	var stacks: int = get_status(GameEnums.Status.POISON)
+	if stacks <= 0:
+		return 0.0
+	return minf(POISON_MAX_REDUCTION, float(stacks) * POISON_REDUCTION_PER_STACK)
+
+
+func get_poison_factor() -> float:
+	return 1.0 - get_poison_reduction()
+
+
+func get_poison_reduction_percent() -> int:
+	return int(round(get_poison_reduction() * 100.0))
+
+
 func apply_poison_modifier(base_value: int) -> int:
 	if base_value <= 0:
 		return 0
-	if get_status(GameEnums.Status.POISON) > 0:
-		return int(floor(float(base_value) * POISON_MULTIPLIER))
-	return base_value
+	if get_status(GameEnums.Status.POISON) <= 0:
+		return base_value
+	return maxi(0, int(floor(float(base_value) * get_poison_factor())))
 
 
-func take_damage(raw_amount: int) -> int:
+func take_damage_detailed(raw_amount: int) -> Dictionary:
 	if raw_amount <= 0 or not is_alive():
-		return 0
-	var total_damage: int = get_incoming_damage(raw_amount)
+		return {
+			"total": 0,
+			"blocked": 0,
+			"hp_lost": 0,
+			"bleed_bonus": 0,
+		}
+	var bleed_bonus: int = get_bleed_bonus_damage()
+	var total_damage: int = raw_amount + bleed_bonus
 	var blocked: int = mini(block, total_damage)
 	block -= blocked
 	var remaining: int = total_damage - blocked
 	var hp_before: int = hp
 	hp = maxi(0, hp - remaining)
-	return hp_before - hp
+	var hp_lost: int = hp_before - hp
+	return {
+		"total": total_damage,
+		"blocked": blocked,
+		"hp_lost": hp_lost,
+		"bleed_bonus": bleed_bonus,
+	}
+
+
+func take_damage(raw_amount: int) -> int:
+	var res: Dictionary = take_damage_detailed(raw_amount)
+	return int(res.get("hp_lost", 0))
 
 
 func take_direct_damage(amount: int) -> int:

@@ -80,17 +80,17 @@ static func status_name(s: int) -> String:
 static func status_description(s: int) -> String:
 	match s:
 		Status.FREEZE:
-			return "跳过下一回合行动"
+			return "跳过下一回合行动（水计数满触发）"
 		Status.SILENCE:
 			return "只能使用基础攻击牌"
 		Status.HALLUCINATION:
 			return "攻击时随机选取目标"
 		Status.POISON:
-			return "攻击力与获得护甲下降"
+			return "每层降低5%攻防（上限60%），不衰减"
 		Status.BURN:
-			return "回合结束受到持续灼烧伤害"
+			return "回合结束受到层数持续伤害（火计数满触发2层）"
 		Status.BLEED:
-			return "受到的伤害增加"
+			return "受击每层额外+2伤害"
 		_:
 			return ""
 
@@ -143,6 +143,28 @@ static func intent_type_name(t: int) -> String:
 			return "减益"
 		_:
 			return "意图"
+
+
+static func engine_name(engine_id: String) -> String:
+	match engine_id:
+		"fire_draw":
+			return "火过牌"
+		"fire_power":
+			return "火能力"
+		"water_draw":
+			return "水过牌"
+		"water_power":
+			return "水能力"
+		"wood_draw":
+			return "木过牌"
+		"wood_power":
+			return "木能力"
+		"physical_draw":
+			return "物理过牌"
+		"physical_power":
+			return "物理能力"
+		_:
+			return engine_id
 
 
 static func element_color(e: int) -> Color:

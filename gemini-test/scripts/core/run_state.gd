@@ -1,16 +1,65 @@
 class_name RunState
 extends RefCounted
 
+const DECK_SIZE_SMALL: int = 15
+const DECK_SIZE_LARGE: int = 20
+
 var player_hp: int = 60
 var player_max_hp: int = 60
 var gold: int = 100
+var collection: Array[CardData] = []
+var active_card_uids: Array[int] = []
+var deck_size_mode: int = DECK_SIZE_LARGE
 var deck: Array[CardData] = []
 var relics: Array[Dictionary] = []
+var starting_relic_chosen: bool = false
 var visited_node_ids: Array[int] = []
 var current_node_id: int = -1
 var boss_unlock_threshold: int = 5
 var boss_weakened_count: int = 0
 var boss_defeated: bool = false
+
+var _next_card_uid: int = 1
+
+
+func _allocate_uid() -> int:
+	var assigned: int = _next_card_uid
+	_next_card_uid += 1
+	return assigned
+
+
+func _ensure_collection_synced() -> void:
+	if collection.is_empty() and not deck.is_empty():
+		var imported: Array[CardData] = deck.duplicate()
+		init_starter_collection(imported)
+
+
+func _sync_deck_from_active() -> void:
+	var active_list: Array[CardData] = []
+	var valid_uids: Array[int] = []
+	for uid: int in active_card_uids:
+		var found: CardData = get_card_by_uid(uid)
+		if found != null:
+			active_list.append(found)
+			valid_uids.append(uid)
+	active_card_uids = valid_uids
+	deck = active_list
+
+
+func init_starter_collection(cards: Array[CardData]) -> void:
+	collection = []
+	active_card_uids = []
+	deck = []
+	_next_card_uid = 1
+	for c: CardData in cards:
+		if c == null:
+			continue
+		var copy: CardData = c.duplicate_card()
+		copy.uid = _allocate_uid()
+		collection.append(copy)
+		if active_card_uids.size() < deck_size_mode:
+			active_card_uids.append(copy.uid)
+	_sync_deck_from_active()
 
 
 func can_challenge_boss() -> bool:
@@ -26,13 +75,79 @@ func heal(amount: int) -> void:
 func add_card(card: CardData) -> void:
 	if card == null:
 		return
-	deck.append(card.duplicate_card())
+	_ensure_collection_synced()
+	var copy: CardData = card.duplicate_card()
+	copy.uid = _allocate_uid()
+	collection.append(copy)
+	if active_card_uids.size() < deck_size_mode:
+		active_card_uids.append(copy.uid)
+	_sync_deck_from_active()
 
 
-func remove_card_at(idx: int) -> void:
-	if idx < 0 or idx >= deck.size():
-		return
-	deck.remove_at(idx)
+func remove_card_at(_idx: int) -> void:
+	# v2.0 取消删牌机制，保留空实现以兼容旧调用，所有获得卡牌永久留在收藏池中
+	pass
+
+
+func set_deck_size_mode(mode: int) -> void:
+	_ensure_collection_synced()
+	var normalized: int = DECK_SIZE_SMALL if mode <= DECK_SIZE_SMALL else DECK_SIZE_LARGE
+	deck_size_mode = normalized
+	if active_card_uids.size() > deck_size_mode:
+		active_card_uids = active_card_uids.slice(0, deck_size_mode)
+	_sync_deck_from_active()
+
+
+func get_min_active_deck_size() -> int:
+	_ensure_collection_synced()
+	return mini(DECK_SIZE_SMALL, collection.size())
+
+
+func is_card_active(uid: int) -> bool:
+	_ensure_collection_synced()
+	return active_card_uids.has(uid)
+
+
+func get_card_by_uid(uid: int) -> CardData:
+	for c: CardData in collection:
+		if c.uid == uid:
+			return c
+	return null
+
+
+func toggle_card_in_deck(uid: int) -> bool:
+	_ensure_collection_synced()
+	var card: CardData = get_card_by_uid(uid)
+	if card == null:
+		return false
+	var idx: int = active_card_uids.find(uid)
+	if idx >= 0:
+		# 允许在编辑期间移出至至少 1 张，以便在 15/15 小牌库中先移出再换入新卡
+		if active_card_uids.size() <= 1:
+			return false
+		active_card_uids.remove_at(idx)
+		_sync_deck_from_active()
+		return true
+	if active_card_uids.size() >= deck_size_mode:
+		return false
+	active_card_uids.append(uid)
+	_sync_deck_from_active()
+	return true
+
+
+func can_confirm_deck() -> bool:
+	_ensure_collection_synced()
+	var min_size: int = get_min_active_deck_size()
+	return active_card_uids.size() >= min_size and active_card_uids.size() <= deck_size_mode
+
+
+func get_active_deck() -> Array[CardData]:
+	_ensure_collection_synced()
+	_sync_deck_from_active()
+	var result: Array[CardData] = []
+	for c: CardData in deck:
+		result.append(c)
+	return result
 
 
 func has_relic(id: String) -> bool:
@@ -52,6 +167,15 @@ func add_relic(relic: Dictionary) -> bool:
 	return true
 
 
+func choose_starting_relic(relic_id: String) -> bool:
+	var relic: Dictionary = ContentDB.get_core_relic_by_id(relic_id)
+	if relic.is_empty():
+		return false
+	add_relic(relic)
+	starting_relic_chosen = true
+	return true
+
+
 func get_owned_relic_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for relic: Dictionary in relics:
@@ -59,3 +183,24 @@ func get_owned_relic_ids() -> Array[String]:
 		if relic_id != "":
 			ids.append(relic_id)
 	return ids
+
+
+func get_unowned_core_relics() -> Array[Dictionary]:
+	var unowned: Array[Dictionary] = []
+	for relic: Dictionary in ContentDB.get_core_relics():
+		var rid: String = str(relic.get("id", ""))
+		if rid != "" and not has_relic(rid):
+			unowned.append(relic.duplicate(true))
+	return unowned
+
+
+func get_shop_core_relic_offers(max_count: int = 2) -> Array[Dictionary]:
+	var unowned: Array[Dictionary] = get_unowned_core_relics()
+	if unowned.is_empty():
+		return []
+	unowned.shuffle()
+	var take: int = mini(maxi(0, max_count), unowned.size())
+	var offers: Array[Dictionary] = []
+	for i: int in range(take):
+		offers.append(unowned[i].duplicate(true))
+	return offers

@@ -3,8 +3,9 @@ extends Control
 
 signal node_selected(node_id: int)
 signal boss_challenge_requested()
+signal deck_editor_requested()
 
-const NODE_BTN_SIZE := Vector2(130.0, 72.0)
+const NODE_BTN_SIZE := Vector2(138.0, 78.0)
 
 var mesh_map: MeshMap = null
 var run_state: RunState = null
@@ -12,10 +13,10 @@ var run_state: RunState = null
 var _top_bar: PanelContainer = null
 var _hp_label: Label = null
 var _gold_label: Label = null
-var _deck_label: Label = null
 var _progress_label: Label = null
 var _weaken_label: Label = null
 var _relic_label: Label = null
+var _deck_editor_button: Button = null
 var _boss_button: Button = null
 
 var _hint_panel: PanelContainer = null
@@ -81,28 +82,43 @@ func _build_ui() -> void:
 	top_hbox.add_child(stats_vbox)
 
 	var stats_row := HBoxContainer.new()
-	stats_row.add_theme_constant_override("separation", 22)
+	stats_row.add_theme_constant_override("separation", 18)
 	stats_vbox.add_child(stats_row)
 
-	_hp_label = _make_stat_label("血量: 60/60", Color(1.0, 0.48, 0.50), 17)
-	_gold_label = _make_stat_label("金币: 100", Color(1.0, 0.84, 0.30), 17)
-	_deck_label = _make_stat_label("卡组: 10张", Color(0.75, 0.88, 1.0), 17)
-	_progress_label = _make_stat_label("进度 0/5 解锁Boss", Color(0.45, 0.96, 0.78), 17)
-	_weaken_label = _make_stat_label("已削弱 Boss: 0 次", Color(0.92, 0.58, 1.0), 17)
+	_hp_label = _make_stat_label("❤ 60/60", Color(1.0, 0.48, 0.50), 16)
+	_gold_label = _make_stat_label("💰 100", Color(1.0, 0.84, 0.30), 16)
+	_progress_label = _make_stat_label("📍 进度 0/5 解锁Boss", Color(0.45, 0.96, 0.78), 16)
+	_weaken_label = _make_stat_label("⚡ 已削弱 Boss: 0 次", Color(0.92, 0.58, 1.0), 16)
 
 	stats_row.add_child(_hp_label)
 	stats_row.add_child(_gold_label)
-	stats_row.add_child(_deck_label)
 	stats_row.add_child(_progress_label)
 	stats_row.add_child(_weaken_label)
 
-	_relic_label = _make_stat_label("遗物: 无", Color(0.84, 0.87, 0.94), 14)
+	_relic_label = _make_stat_label("💎 遗物: 无", Color(0.84, 0.87, 0.94), 13)
 	stats_vbox.add_child(_relic_label)
+
+	_deck_editor_button = Button.new()
+	_deck_editor_button.name = "DeckEditorButton"
+	_deck_editor_button.custom_minimum_size = Vector2(226.0, 62.0)
+	_deck_editor_button.add_theme_font_size_override("font_size", 14)
+	_deck_editor_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_deck_editor_button.pressed.connect(func() -> void: deck_editor_requested.emit())
+	_apply_button_style(
+		_deck_editor_button,
+		Color(0.16, 0.30, 0.48),
+		Color(0.22, 0.40, 0.62),
+		Color(0.12, 0.22, 0.36),
+		Color(0.48, 0.82, 1.0),
+		2,
+		Color(0.95, 0.98, 1.0)
+	)
+	top_hbox.add_child(_deck_editor_button)
 
 	_boss_button = Button.new()
 	_boss_button.name = "BossChallengeButton"
-	_boss_button.custom_minimum_size = Vector2(250.0, 62.0)
-	_boss_button.add_theme_font_size_override("font_size", 16)
+	_boss_button.custom_minimum_size = Vector2(226.0, 62.0)
+	_boss_button.add_theme_font_size_override("font_size", 15)
 	_boss_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_boss_button.pressed.connect(func() -> void: boss_challenge_requested.emit())
 	top_hbox.add_child(_boss_button)
@@ -199,10 +215,19 @@ func refresh() -> void:
 	# 刷新顶部状态栏
 	_hp_label.text = "❤ 血量: %d/%d" % [run_state.player_hp, run_state.player_max_hp]
 	_gold_label.text = "💰 金币: %d" % run_state.gold
-	_deck_label.text = "🃏 卡组: %d 张" % run_state.deck.size()
 	var visited_count: int = mesh_map.visited_node_ids.size()
 	_progress_label.text = "📍 进度 %d/%d 解锁Boss" % [visited_count, mesh_map.boss_unlock_threshold]
 	_weaken_label.text = "⚡ 已削弱 Boss: %d 次" % run_state.boss_weakened_count
+
+	var active_count: int = run_state.get_active_deck().size()
+	var collection_count: int = run_state.collection.size()
+	var mode_tag: String = "大20" if run_state.deck_size_mode == RunState.DECK_SIZE_LARGE else "小15"
+	_deck_editor_button.text = "【编辑牌库 (%s)】\n出战 %d/%d · 收藏 %d" % [
+		mode_tag,
+		active_count,
+		run_state.deck_size_mode,
+		collection_count,
+	]
 
 	if run_state.relics.is_empty():
 		_relic_label.text = "💎 遗物: 无（探索宝箱节点获取遗物）"
@@ -262,10 +287,15 @@ func refresh() -> void:
 		elif is_start:
 			tag = " (起点)"
 
-		btn.text = "#%d%s\n%s\n%s" % [nid, tag, type_name, subtitle]
+		var is_corrupted_warn: bool = mesh_map.will_node_trigger_corruption(nid)
+		var warn_tag: String = " [⚠腐化]" if is_corrupted_warn else ""
+
+		btn.text = "#%d%s\n%s%s\n%s" % [nid, tag, type_name, warn_tag, subtitle]
 		btn.disabled = not is_available
 
 		var base_color: Color = _node_type_base_color(ntype)
+		if is_corrupted_warn:
+			base_color = Color(0.46, 0.14, 0.28)
 		if is_current:
 			_apply_button_style(
 				btn,
@@ -287,12 +317,13 @@ func refresh() -> void:
 				Color(0.46, 0.49, 0.56)
 			)
 		elif is_available:
+			var avail_border: Color = Color(1.0, 0.42, 0.62) if is_corrupted_warn else Color(0.26, 0.96, 0.74)
 			_apply_button_style(
 				btn,
 				base_color.lightened(0.08),
 				base_color.lightened(0.20),
 				base_color.darkened(0.10),
-				Color(0.26, 0.96, 0.74),
+				avail_border,
 				3,
 				Color(0.98, 0.99, 1.0)
 			)
@@ -302,9 +333,9 @@ func refresh() -> void:
 				base_color.darkened(0.42),
 				base_color.darkened(0.42),
 				base_color.darkened(0.42),
-				base_color.darkened(0.15),
-				1,
-				Color(0.70, 0.74, 0.82)
+				Color(0.76, 0.28, 0.46) if is_corrupted_warn else base_color.darkened(0.15),
+				2 if is_corrupted_warn else 1,
+				Color(0.95, 0.76, 0.82) if is_corrupted_warn else Color(0.70, 0.74, 0.82)
 			)
 
 	# 刷新底部提示横幅

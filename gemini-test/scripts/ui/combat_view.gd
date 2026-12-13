@@ -5,6 +5,7 @@ signal ult_cast_requested(target_enemy_idx: int)
 signal ult_window_skipped()
 
 var engine: CombatEngine = null
+var vfx_layer: CombatVfxLayer = null
 var selected_target_idx: int = 0
 var _weaken_summary_text: String = ""
 
@@ -14,22 +15,30 @@ var _turn_label: Label = null
 var _pile_label: Label = null
 var _event_panel: PanelContainer = null
 var _event_label: Label = null
+var _speed_button: Button = null
+var _skip_vfx_button: Button = null
 
 # 中部左侧：玩家状态区
+var _player_panel: PanelContainer = null
 var _player_hp_bar: ProgressBar = null
 var _player_hp_label: Label = null
 var _player_block_label: Label = null
 var _player_status_box: HFlowContainer = null
+var _player_engines_box: HFlowContainer = null
 var _energy_label: Label = null
 var _ult_bar: ProgressBar = null
 var _ult_label: Label = null
 var _ult_button: Button = null
 
 # 中部右侧：敌方区域
+var _enemy_area_panel: PanelContainer = null
 var _enemies_container: HBoxContainer = null
 var _target_hint_label: Label = null
+var _enemy_card_controls: Dictionary = {} # int -> Control
+var _last_enemy_centers: Dictionary = {} # int -> Vector2
 
 # 底部：手牌区 + 日志 + 结束回合
+var _hand_panel: PanelContainer = null
 var _hand_container: HBoxContainer = null
 var _log_label: RichTextLabel = null
 var _end_turn_button: Button = null
@@ -58,19 +67,39 @@ func bind_engine(combat_engine: CombatEngine, weaken_summary: String = "") -> vo
 			engine.log_added.disconnect(_on_engine_log_added)
 		if engine.ult_window_changed.is_connected(_on_ult_window_changed):
 			engine.ult_window_changed.disconnect(_on_ult_window_changed)
+		if engine.action_event.is_connected(_on_engine_action_event):
+			engine.action_event.disconnect(_on_engine_action_event)
 
 	engine = combat_engine
 	_weaken_summary_text = weaken_summary
 	selected_target_idx = 0
+	_enemy_card_controls.clear()
+	_last_enemy_centers.clear()
+
+	if vfx_layer != null:
+		vfx_layer.clear_queue()
 
 	if engine != null:
 		engine.state_changed.connect(_on_engine_state_changed)
 		engine.log_added.connect(_on_engine_log_added)
 		engine.ult_window_changed.connect(_on_ult_window_changed)
+		engine.action_event.connect(_on_engine_action_event)
 
 	if is_inside_tree():
 		_hide_ult_window()
 		refresh()
+
+
+func skip_vfx() -> void:
+	if vfx_layer != null:
+		vfx_layer.skip_all()
+	_update_input_lock_visuals()
+
+
+func _is_input_locked_by_vfx() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	return vfx_layer != null and vfx_layer.is_playing()
 
 
 func _build_ui() -> void:
@@ -88,38 +117,38 @@ func _build_ui() -> void:
 	root_vbox.add_theme_constant_override("separation", 10)
 	add_child(root_vbox)
 
-	# 1. 顶部横栏（标题 + 事件横幅 + 回合/牌堆）
+	# 1. 顶部横栏（标题 + 事件横幅 + 动画倍速/跳过按钮）
 	var top_panel := _make_panel(Color(0.12, 0.14, 0.21), Color(0.28, 0.34, 0.48), 2, 8)
 	top_panel.custom_minimum_size = Vector2(0.0, 68.0)
 	root_vbox.add_child(top_panel)
 
 	var top_hbox := HBoxContainer.new()
-	top_hbox.add_theme_constant_override("separation", 14)
+	top_hbox.add_theme_constant_override("separation", 12)
 	top_panel.add_child(top_hbox)
 
 	var left_title_box := VBoxContainer.new()
-	left_title_box.custom_minimum_size = Vector2(300.0, 0.0)
+	left_title_box.custom_minimum_size = Vector2(280.0, 0.0)
 	top_hbox.add_child(left_title_box)
 
 	_title_label = Label.new()
 	_title_label.text = "战斗中"
-	_title_label.add_theme_font_size_override("font_size", 20)
+	_title_label.add_theme_font_size_override("font_size", 19)
 	_title_label.add_theme_color_override("font_color", Color(0.98, 0.96, 0.90))
 	left_title_box.add_child(_title_label)
 
 	var sub_row := HBoxContainer.new()
-	sub_row.add_theme_constant_override("separation", 14)
+	sub_row.add_theme_constant_override("separation", 12)
 	left_title_box.add_child(sub_row)
 
 	_turn_label = Label.new()
 	_turn_label.text = "第 1 回合"
-	_turn_label.add_theme_font_size_override("font_size", 14)
+	_turn_label.add_theme_font_size_override("font_size", 13)
 	_turn_label.add_theme_color_override("font_color", Color(0.55, 0.90, 1.0))
 	sub_row.add_child(_turn_label)
 
 	_pile_label = Label.new()
 	_pile_label.text = "抽牌: 0 | 弃牌: 0 | 消耗: 0"
-	_pile_label.add_theme_font_size_override("font_size", 13)
+	_pile_label.add_theme_font_size_override("font_size", 12)
 	_pile_label.add_theme_color_override("font_color", Color(0.76, 0.80, 0.88))
 	sub_row.add_child(_pile_label)
 
@@ -132,8 +161,33 @@ func _build_ui() -> void:
 	_event_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_event_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_event_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_event_label.add_theme_font_size_override("font_size", 15)
+	_event_label.add_theme_font_size_override("font_size", 14)
 	_event_panel.add_child(_event_label)
+
+	# 右上角动画控制区（倍速切换 + 跳过动画）
+	var vfx_ctrl_row := HBoxContainer.new()
+	vfx_ctrl_row.add_theme_constant_override("separation", 8)
+	top_hbox.add_child(vfx_ctrl_row)
+
+	_speed_button = Button.new()
+	_speed_button.name = "AnimSpeedButton"
+	_speed_button.text = "⚡ 速度: 1x"
+	_speed_button.custom_minimum_size = Vector2(106.0, 44.0)
+	_speed_button.add_theme_font_size_override("font_size", 13)
+	_speed_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_style_button(_speed_button, Color(0.18, 0.26, 0.38), Color(0.24, 0.36, 0.52), Color(0.14, 0.20, 0.30), Color(0.45, 0.78, 0.98), 2, Color.WHITE)
+	_speed_button.pressed.connect(_on_toggle_speed_pressed)
+	vfx_ctrl_row.add_child(_speed_button)
+
+	_skip_vfx_button = Button.new()
+	_skip_vfx_button.name = "SkipVfxButton"
+	_skip_vfx_button.text = "⏭ 跳过动画"
+	_skip_vfx_button.custom_minimum_size = Vector2(102.0, 44.0)
+	_skip_vfx_button.add_theme_font_size_override("font_size", 13)
+	_skip_vfx_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_style_button(_skip_vfx_button, Color(0.28, 0.24, 0.36), Color(0.38, 0.32, 0.48), Color(0.20, 0.18, 0.26), Color(0.70, 0.58, 0.88), 2, Color.WHITE)
+	_skip_vfx_button.pressed.connect(skip_vfx)
+	vfx_ctrl_row.add_child(_skip_vfx_button)
 
 	# 2. 中部战斗舞台（左玩家，右敌方）
 	var middle_hbox := HBoxContainer.new()
@@ -142,13 +196,13 @@ func _build_ui() -> void:
 	root_vbox.add_child(middle_hbox)
 
 	# 左侧玩家卡片
-	var player_panel := _make_panel(Color(0.12, 0.16, 0.24), Color(0.32, 0.58, 0.88), 2, 10)
-	player_panel.custom_minimum_size = Vector2(335.0, 0.0)
-	middle_hbox.add_child(player_panel)
+	_player_panel = _make_panel(Color(0.12, 0.16, 0.24), Color(0.32, 0.58, 0.88), 2, 10)
+	_player_panel.custom_minimum_size = Vector2(345.0, 0.0)
+	middle_hbox.add_child(_player_panel)
 
 	var p_vbox := VBoxContainer.new()
-	p_vbox.add_theme_constant_override("separation", 8)
-	player_panel.add_child(p_vbox)
+	p_vbox.add_theme_constant_override("separation", 6)
+	_player_panel.add_child(p_vbox)
 
 	var p_header := HBoxContainer.new()
 	p_vbox.add_child(p_header)
@@ -156,69 +210,81 @@ func _build_ui() -> void:
 	var p_name := Label.new()
 	p_name.text = "元素行者（玩家）"
 	p_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_name.add_theme_font_size_override("font_size", 18)
+	p_name.add_theme_font_size_override("font_size", 17)
 	p_name.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	p_header.add_child(p_name)
 
 	_player_block_label = Label.new()
 	_player_block_label.text = "🛡 护甲: 0"
-	_player_block_label.add_theme_font_size_override("font_size", 16)
+	_player_block_label.add_theme_font_size_override("font_size", 15)
 	_player_block_label.add_theme_color_override("font_color", Color(0.42, 0.84, 1.0))
 	p_header.add_child(_player_block_label)
 
-	_player_hp_bar = _make_bar(Color(0.84, 0.24, 0.28), Color(0.18, 0.12, 0.15), 22.0)
+	_player_hp_bar = _make_bar(Color(0.84, 0.24, 0.28), Color(0.18, 0.12, 0.15), 20.0)
 	p_vbox.add_child(_player_hp_bar)
 
 	_player_hp_label = Label.new()
 	_player_hp_label.text = "HP: 60 / 60"
-	_player_hp_label.add_theme_font_size_override("font_size", 14)
+	_player_hp_label.add_theme_font_size_override("font_size", 13)
 	_player_hp_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.84))
 	p_vbox.add_child(_player_hp_label)
 
 	var status_title := Label.new()
-	status_title.text = "当前状态："
-	status_title.add_theme_font_size_override("font_size", 13)
+	status_title.text = "当前异常状态："
+	status_title.add_theme_font_size_override("font_size", 12)
 	status_title.add_theme_color_override("font_color", Color(0.72, 0.78, 0.88))
 	p_vbox.add_child(status_title)
 
 	_player_status_box = HFlowContainer.new()
-	_player_status_box.custom_minimum_size = Vector2(0.0, 44.0)
-	_player_status_box.add_theme_constant_override("h_separation", 6)
-	_player_status_box.add_theme_constant_override("v_separation", 6)
+	_player_status_box.custom_minimum_size = Vector2(0.0, 28.0)
+	_player_status_box.add_theme_constant_override("h_separation", 5)
+	_player_status_box.add_theme_constant_override("v_separation", 4)
 	p_vbox.add_child(_player_status_box)
+
+	var engine_title := Label.new()
+	engine_title.text = "已激活属性引擎："
+	engine_title.add_theme_font_size_override("font_size", 12)
+	engine_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.48))
+	p_vbox.add_child(engine_title)
+
+	_player_engines_box = HFlowContainer.new()
+	_player_engines_box.custom_minimum_size = Vector2(0.0, 32.0)
+	_player_engines_box.add_theme_constant_override("h_separation", 5)
+	_player_engines_box.add_theme_constant_override("v_separation", 4)
+	p_vbox.add_child(_player_engines_box)
 
 	var sep := HSeparator.new()
 	p_vbox.add_child(sep)
 
 	# 能量球与职业大招区
 	var res_row := HBoxContainer.new()
-	res_row.add_theme_constant_override("separation", 12)
+	res_row.add_theme_constant_override("separation", 10)
 	p_vbox.add_child(res_row)
 
 	var energy_panel := _make_panel(Color(0.24, 0.19, 0.08), Color(1.0, 0.78, 0.24), 2, 10)
-	energy_panel.custom_minimum_size = Vector2(118.0, 56.0)
+	energy_panel.custom_minimum_size = Vector2(108.0, 52.0)
 	res_row.add_child(energy_panel)
 
 	_energy_label = Label.new()
 	_energy_label.text = "⚡ 能量\n3 / 3"
 	_energy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_energy_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_energy_label.add_theme_font_size_override("font_size", 16)
+	_energy_label.add_theme_font_size_override("font_size", 15)
 	_energy_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42))
 	energy_panel.add_child(_energy_label)
 
 	var ult_info_vbox := VBoxContainer.new()
 	ult_info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ult_info_vbox.add_theme_constant_override("separation", 4)
+	ult_info_vbox.add_theme_constant_override("separation", 3)
 	res_row.add_child(ult_info_vbox)
 
 	_ult_label = Label.new()
 	_ult_label.text = "★ 职业大招充能: 0 / 5"
-	_ult_label.add_theme_font_size_override("font_size", 14)
+	_ult_label.add_theme_font_size_override("font_size", 13)
 	_ult_label.add_theme_color_override("font_color", Color(0.55, 0.92, 1.0))
 	ult_info_vbox.add_child(_ult_label)
 
-	_ult_bar = _make_bar(Color(0.22, 0.80, 0.96), Color(0.11, 0.18, 0.24), 18.0)
+	_ult_bar = _make_bar(Color(0.22, 0.80, 0.96), Color(0.11, 0.18, 0.24), 16.0)
 	ult_info_vbox.add_child(_ult_bar)
 
 	var ult_rule := Label.new()
@@ -230,24 +296,24 @@ func _build_ui() -> void:
 	_ult_button = Button.new()
 	_ult_button.name = "UltimateButton"
 	_ult_button.text = "★ 释放职业大招（+12甲 / 10水伤+冻结）"
-	_ult_button.custom_minimum_size = Vector2(0.0, 44.0)
-	_ult_button.add_theme_font_size_override("font_size", 14)
+	_ult_button.custom_minimum_size = Vector2(0.0, 40.0)
+	_ult_button.add_theme_font_size_override("font_size", 13)
 	_ult_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_ult_button.pressed.connect(_on_ult_button_pressed)
 	p_vbox.add_child(_ult_button)
 
 	# 右侧敌方区域
-	var enemy_panel := _make_panel(Color(0.11, 0.12, 0.17), Color(0.36, 0.24, 0.30), 2, 10)
-	enemy_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle_hbox.add_child(enemy_panel)
+	_enemy_area_panel = _make_panel(Color(0.11, 0.12, 0.17), Color(0.36, 0.24, 0.30), 2, 10)
+	_enemy_area_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle_hbox.add_child(_enemy_area_panel)
 
 	var e_vbox := VBoxContainer.new()
-	e_vbox.add_theme_constant_override("separation", 8)
-	enemy_panel.add_child(e_vbox)
+	e_vbox.add_theme_constant_override("separation", 6)
+	_enemy_area_panel.add_child(e_vbox)
 
 	_target_hint_label = Label.new()
-	_target_hint_label.text = "敌方阵营（点击敌方卡片切换当前攻击目标）"
-	_target_hint_label.add_theme_font_size_override("font_size", 14)
+	_target_hint_label.text = "敌方阵营（点击敌方卡片切换目标；水/火计数满槽自动触发冻结/2层燃烧）"
+	_target_hint_label.add_theme_font_size_override("font_size", 13)
 	_target_hint_label.add_theme_color_override("font_color", Color(0.95, 0.76, 0.76))
 	e_vbox.add_child(_target_hint_label)
 
@@ -269,16 +335,16 @@ func _build_ui() -> void:
 	bottom_hbox.add_theme_constant_override("separation", 12)
 	root_vbox.add_child(bottom_hbox)
 
-	var hand_panel := _make_panel(Color(0.10, 0.12, 0.17), Color(0.28, 0.33, 0.45), 2, 10)
-	hand_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_hbox.add_child(hand_panel)
+	_hand_panel = _make_panel(Color(0.10, 0.12, 0.17), Color(0.28, 0.33, 0.45), 2, 10)
+	_hand_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_hbox.add_child(_hand_panel)
 
 	var hand_vbox := VBoxContainer.new()
 	hand_vbox.add_theme_constant_override("separation", 6)
-	hand_panel.add_child(hand_vbox)
+	_hand_panel.add_child(hand_vbox)
 
 	var hand_title := Label.new()
-	hand_title.text = "手牌区（点击出牌；水=冻结 / 木=中毒 / 火=燃烧 / 物理=流血）"
+	hand_title.text = "手牌区（水=计数冻结 / 火=计数&直燃 / 木=不衰减中毒核爆 / 物理=多段流血连击）"
 	hand_title.add_theme_font_size_override("font_size", 13)
 	hand_title.add_theme_color_override("font_color", Color(0.76, 0.84, 0.96))
 	hand_vbox.add_child(hand_title)
@@ -332,6 +398,20 @@ func _build_ui() -> void:
 
 	# 4. 回合外大招响应横幅（居中弹窗层）
 	_build_ult_window_overlay()
+
+	# 5. 战斗中间动画覆盖层（CombatVfxLayer，MOUSE_FILTER_IGNORE 不挡交互）
+	vfx_layer = CombatVfxLayer.new()
+	vfx_layer.name = "CombatVfxLayer"
+	add_child(vfx_layer)
+	vfx_layer.bind_anchors({
+		"get_player_center": _vfx_get_player_center,
+		"get_enemy_center": _vfx_get_enemy_center,
+		"get_hand_center": _vfx_get_hand_center,
+		"get_player_control": _vfx_get_player_control,
+		"get_enemy_control": _vfx_get_enemy_control,
+	})
+	vfx_layer.step_applied.connect(_on_vfx_step_applied)
+	vfx_layer.queue_finished.connect(_on_vfx_queue_finished)
 
 
 func _build_ult_window_overlay() -> void:
@@ -415,6 +495,92 @@ func _build_ult_window_overlay() -> void:
 	_style_button(_ult_window_skip_btn, Color(0.28, 0.30, 0.38), Color(0.38, 0.40, 0.50), Color(0.20, 0.22, 0.28), Color(0.58, 0.62, 0.74), 2, Color(0.92, 0.94, 0.98))
 	_ult_window_skip_btn.pressed.connect(_on_ult_window_skip_pressed)
 	btn_row.add_child(_ult_window_skip_btn)
+
+
+# === VFX 锚点回调 ===
+func _vfx_get_player_center() -> Vector2:
+	if _player_panel != null and is_instance_valid(_player_panel):
+		var rect: Rect2 = _player_panel.get_global_rect()
+		if rect.size.x > 1.0:
+			return rect.get_center() - global_position
+	return Vector2(size.x * 0.16, size.y * 0.40)
+
+
+func _vfx_get_enemy_center(enemy_idx: int) -> Vector2:
+	if _enemy_card_controls.has(enemy_idx):
+		var ctrl: Control = _enemy_card_controls[enemy_idx]
+		if ctrl != null and is_instance_valid(ctrl):
+			var rect: Rect2 = ctrl.get_global_rect()
+			if rect.size.x > 1.0:
+				var c: Vector2 = rect.get_center() - global_position
+				_last_enemy_centers[enemy_idx] = c
+				return c
+	if _last_enemy_centers.has(enemy_idx):
+		return _last_enemy_centers[enemy_idx]
+	if _enemy_area_panel != null and is_instance_valid(_enemy_area_panel):
+		var area_rect: Rect2 = _enemy_area_panel.get_global_rect()
+		if area_rect.size.x > 1.0:
+			return area_rect.get_center() - global_position
+	return Vector2(size.x * 0.66, size.y * 0.38)
+
+
+func _vfx_get_hand_center() -> Vector2:
+	if _hand_panel != null and is_instance_valid(_hand_panel):
+		var rect: Rect2 = _hand_panel.get_global_rect()
+		if rect.size.x > 1.0:
+			return rect.get_center() - global_position
+	return Vector2(size.x * 0.40, size.y * 0.84)
+
+
+func _vfx_get_player_control() -> Control:
+	if _player_panel != null and is_instance_valid(_player_panel):
+		return _player_panel
+	return null
+
+
+func _vfx_get_enemy_control(enemy_idx: int) -> Control:
+	if _enemy_card_controls.has(enemy_idx):
+		var ctrl: Control = _enemy_card_controls[enemy_idx]
+		if ctrl != null and is_instance_valid(ctrl):
+			return ctrl
+	return null
+
+
+func _on_engine_action_event(evt: Dictionary) -> void:
+	if vfx_layer == null or not is_inside_tree():
+		return
+	vfx_layer.enqueue_event(evt)
+	_update_input_lock_visuals()
+
+
+func _on_vfx_step_applied(_evt: Dictionary) -> void:
+	_refresh_log()
+
+
+func _on_vfx_queue_finished() -> void:
+	_update_input_lock_visuals()
+	refresh()
+
+
+func _on_toggle_speed_pressed() -> void:
+	if vfx_layer == null:
+		return
+	if vfx_layer.speed_scale < 1.5:
+		vfx_layer.speed_scale = 2.0
+		_speed_button.text = "⚡ 速度: 2x"
+	else:
+		vfx_layer.speed_scale = 1.0
+		_speed_button.text = "⚡ 速度: 1x"
+
+
+func _update_input_lock_visuals() -> void:
+	if engine == null or not is_inside_tree():
+		return
+	var locked: bool = _is_input_locked_by_vfx()
+	if _end_turn_button != null:
+		_end_turn_button.disabled = locked or (engine.phase != "PLAYER_TURN")
+	if _ult_button != null:
+		_ult_button.disabled = locked or (not engine.can_cast_ultimate())
 
 
 func _on_engine_state_changed() -> void:
@@ -526,12 +692,15 @@ func refresh() -> void:
 		_player_block_label.text = "🛡 护甲: %d" % engine.player.block
 		_populate_status_tags(_player_status_box, engine.player)
 
+	_populate_active_engines()
+
 	_energy_label.text = "⚡ 能量\n%d / %d" % [engine.energy, engine.max_energy]
 	_ult_bar.max_value = maxf(1.0, float(engine.ult_max))
 	_ult_bar.value = float(engine.ult_charge)
 	_ult_label.text = "★ 职业大招充能: %d / %d" % [engine.ult_charge, engine.ult_max]
 
-	var can_ult: bool = engine.can_cast_ultimate()
+	var locked: bool = _is_input_locked_by_vfx()
+	var can_ult: bool = engine.can_cast_ultimate() and not locked
 	_ult_button.disabled = not can_ult
 	if can_ult:
 		_style_button(_ult_button, Color(0.10, 0.56, 0.80), Color(0.16, 0.68, 0.94), Color(0.08, 0.42, 0.62), Color(0.65, 0.98, 1.0), 3, Color.WHITE)
@@ -545,7 +714,7 @@ func refresh() -> void:
 	_rebuild_hand()
 
 	# 结束回合按钮
-	_end_turn_button.disabled = (engine.phase != "PLAYER_TURN")
+	_end_turn_button.disabled = locked or (engine.phase != "PLAYER_TURN")
 
 	# 同步回合外窗口可见性
 	if engine.phase == "ENEMY_ULT_WINDOW":
@@ -557,9 +726,70 @@ func refresh() -> void:
 	_refresh_log()
 
 
+func _populate_active_engines() -> void:
+	for child: Node in _player_engines_box.get_children():
+		child.queue_free()
+
+	var engine_ids: Array[String] = engine.get_active_engine_ids()
+	if engine_ids.is_empty():
+		var none_lbl := Label.new()
+		none_lbl.text = "无（打出属性专属能力/过牌卡激活）"
+		none_lbl.add_theme_font_size_override("font_size", 11)
+		none_lbl.add_theme_color_override("font_color", Color(0.50, 0.55, 0.64))
+		_player_engines_box.add_child(none_lbl)
+		return
+
+	for eid: String in engine_ids:
+		var col: Color = _engine_badge_color(eid)
+		var pill := _make_panel(col.darkened(0.45), col, 1, 5)
+		var lbl := Label.new()
+		var suffix: String = ""
+		if eid == "physical_draw":
+			suffix = " %d/4" % (engine.physical_bleed_counter % 4)
+		lbl.text = "%s%s%s" % [_engine_icon(eid), GameEnums.engine_name(eid), suffix]
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color.WHITE)
+		pill.add_child(lbl)
+		_player_engines_box.add_child(pill)
+
+
+func _engine_badge_color(engine_id: String) -> Color:
+	if engine_id.begins_with("water"):
+		return GameEnums.element_color(GameEnums.Element.WATER)
+	if engine_id.begins_with("fire"):
+		return GameEnums.element_color(GameEnums.Element.FIRE)
+	if engine_id.begins_with("wood"):
+		return GameEnums.element_color(GameEnums.Element.WOOD)
+	if engine_id.begins_with("physical"):
+		return GameEnums.element_color(GameEnums.Element.PHYSICAL)
+	return Color(0.75, 0.78, 0.85)
+
+
+func _engine_icon(engine_id: String) -> String:
+	if engine_id.begins_with("water"):
+		return "💧"
+	if engine_id.begins_with("fire"):
+		return "🔥"
+	if engine_id.begins_with("wood"):
+		return "🌿"
+	if engine_id.begins_with("physical"):
+		return "🩸"
+	return "★"
+
+
 func _rebuild_enemies() -> void:
+	# 缓存旧敌方卡片中心点，保证阵亡/冻结转移/腐化动画仍能精准定位
+	for key: Variant in _enemy_card_controls.keys():
+		var old_idx: int = int(key)
+		var old_ctrl: Control = _enemy_card_controls[old_idx]
+		if old_ctrl != null and is_instance_valid(old_ctrl):
+			var rect: Rect2 = old_ctrl.get_global_rect()
+			if rect.size.x > 1.0:
+				_last_enemy_centers[old_idx] = rect.get_center() - global_position
+
 	for child: Node in _enemies_container.get_children():
 		child.queue_free()
+	_enemy_card_controls.clear()
 
 	var alive_count: int = 0
 	for i: int in range(engine.enemies.size()):
@@ -569,6 +799,7 @@ func _rebuild_enemies() -> void:
 		alive_count += 1
 		var card := _create_enemy_card(enemy, i)
 		_enemies_container.add_child(card)
+		_enemy_card_controls[i] = card
 
 	if alive_count == 0:
 		var done_lbl := Label.new()
@@ -586,7 +817,7 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 		bg_col = Color(0.16, 0.22, 0.14) if not is_selected else Color(0.22, 0.30, 0.18)
 
 	var panel := _make_panel(bg_col, border_col, 3 if is_selected else 2, 10)
-	panel.custom_minimum_size = Vector2(236.0, 240.0)
+	panel.custom_minimum_size = Vector2(246.0, 265.0)
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var captured_idx: int = idx
@@ -599,7 +830,7 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 	)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
 	panel.add_child(vbox)
 
 	# 顶部明牌意图栏
@@ -620,11 +851,11 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 	intent_lbl.text = "意图：%s" % engine.get_effective_intent_text(enemy)
 	intent_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	intent_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intent_lbl.add_theme_font_size_override("font_size", 13)
+	intent_lbl.add_theme_font_size_override("font_size", 12)
 	intent_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
 	intent_panel.add_child(intent_lbl)
 
-	# 名称与身份徽章
+	# 名称与身份徽章（避免腐化僵尸前缀重复）
 	var badge: String = ""
 	if enemy.enemy_data != null:
 		if enemy.enemy_data.is_boss:
@@ -632,7 +863,7 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 		elif enemy.enemy_data.is_elite_weaken:
 			badge = "[削弱精英] "
 		elif enemy.enemy_data.is_zombie:
-			badge = "[腐化僵尸] "
+			badge = "☠ "
 
 	var name_lbl := Label.new()
 	name_lbl.text = "%s%s%s" % [badge, enemy.unit_name, " ★目标" if is_selected else ""]
@@ -643,7 +874,7 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 	vbox.add_child(name_lbl)
 
 	# 血条与护甲
-	var hp_bar := _make_bar(Color(0.86, 0.24, 0.28), Color(0.16, 0.10, 0.14), 18.0)
+	var hp_bar := _make_bar(Color(0.86, 0.24, 0.28), Color(0.16, 0.10, 0.14), 16.0)
 	hp_bar.max_value = maxf(1.0, float(enemy.max_hp))
 	hp_bar.value = float(enemy.hp)
 	vbox.add_child(hp_bar)
@@ -655,29 +886,63 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 
 	var hp_lbl := Label.new()
 	hp_lbl.text = "HP: %d/%d" % [enemy.hp, enemy.max_hp]
-	hp_lbl.add_theme_font_size_override("font_size", 14)
+	hp_lbl.add_theme_font_size_override("font_size", 13)
 	hp_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.84))
 	stat_row.add_child(hp_lbl)
 
 	var blk_lbl := Label.new()
 	blk_lbl.text = "🛡 %d" % enemy.block
-	blk_lbl.add_theme_font_size_override("font_size", 14)
+	blk_lbl.add_theme_font_size_override("font_size", 13)
 	blk_lbl.add_theme_color_override("font_color", Color(0.45, 0.86, 1.0))
 	stat_row.add_child(blk_lbl)
 
-	# 异常状态标签
+	# v2.0 水/火属性计数槽进度显示
+	var water_th: int = engine.get_water_threshold()
+	var fire_th: int = engine.get_fire_threshold()
+	var gauge_row := HBoxContainer.new()
+	gauge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	gauge_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(gauge_row)
+
+	var water_pill := _make_panel(
+		Color(0.10, 0.24, 0.38) if enemy.water_gauge > 0 else Color(0.12, 0.15, 0.22),
+		Color(0.32, 0.82, 1.0) if enemy.water_gauge > 0 else Color(0.26, 0.34, 0.44),
+		1,
+		5
+	)
+	var water_lbl := Label.new()
+	water_lbl.text = "💧 水 %d/%d" % [enemy.water_gauge, water_th]
+	water_lbl.add_theme_font_size_override("font_size", 11)
+	water_lbl.add_theme_color_override("font_color", Color(0.68, 0.94, 1.0) if enemy.water_gauge > 0 else Color(0.58, 0.68, 0.78))
+	water_pill.add_child(water_lbl)
+	gauge_row.add_child(water_pill)
+
+	var fire_pill := _make_panel(
+		Color(0.38, 0.16, 0.10) if enemy.fire_gauge > 0 else Color(0.18, 0.14, 0.16),
+		Color(1.0, 0.48, 0.22) if enemy.fire_gauge > 0 else Color(0.38, 0.28, 0.28),
+		1,
+		5
+	)
+	var fire_lbl := Label.new()
+	fire_lbl.text = "🔥 火 %d/%d" % [enemy.fire_gauge, fire_th]
+	fire_lbl.add_theme_font_size_override("font_size", 11)
+	fire_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.62) if enemy.fire_gauge > 0 else Color(0.72, 0.62, 0.60))
+	fire_pill.add_child(fire_lbl)
+	gauge_row.add_child(fire_pill)
+
+	# 异常状态标签（含中毒减攻防百分比）
 	var status_flow := HFlowContainer.new()
 	status_flow.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	status_flow.add_theme_constant_override("h_separation", 5)
-	status_flow.add_theme_constant_override("v_separation", 5)
+	status_flow.add_theme_constant_override("h_separation", 4)
+	status_flow.add_theme_constant_override("v_separation", 4)
 	vbox.add_child(status_flow)
 	_populate_status_tags(status_flow, enemy)
 
-	# 点击选择目标按钮提示
+	# 点击选择目标按钮
 	var select_btn := Button.new()
 	select_btn.text = "当前攻击目标" if is_selected else "设为目标"
 	select_btn.disabled = is_selected
-	select_btn.add_theme_font_size_override("font_size", 12)
+	select_btn.add_theme_font_size_override("font_size", 11)
 	select_btn.pressed.connect(func() -> void:
 		selected_target_idx = captured_idx
 		refresh()
@@ -692,32 +957,39 @@ func _rebuild_hand() -> void:
 		child.queue_free()
 
 	var player_silenced: bool = (engine.player != null and engine.player.get_status(GameEnums.Status.SILENCE) > 0)
+	var vfx_locked: bool = _is_input_locked_by_vfx()
 
 	for i: int in range(engine.hand.size()):
 		var card: CardData = engine.hand[i]
-		var playable: bool = engine.can_play_card(i)
+		var playable: bool = engine.can_play_card(i) and not vfx_locked
 		var blocked_by_silence: bool = player_silenced and (not card.is_basic_attack)
-		var card_widget := _create_card_widget(card, i, playable, blocked_by_silence)
+		var card_widget := _create_card_widget(card, i, playable, blocked_by_silence, vfx_locked)
 		_hand_container.add_child(card_widget)
 
 
-func _create_card_widget(card: CardData, hand_idx: int, playable: bool, blocked_by_silence: bool) -> Control:
+func _create_card_widget(
+	card: CardData,
+	hand_idx: int,
+	playable: bool,
+	blocked_by_silence: bool,
+	vfx_locked: bool
+) -> Control:
 	var elem_col: Color = GameEnums.element_color(card.element)
-	var bg_col: Color = Color(0.16, 0.18, 0.25) if playable else Color(0.11, 0.12, 0.15)
-	var border_col: Color = elem_col if playable else Color(0.28, 0.30, 0.36)
+	var bg_col: Color = Color(0.20, 0.17, 0.14) if (card.is_engine_card and playable) else (Color(0.16, 0.18, 0.25) if playable else Color(0.11, 0.12, 0.15))
+	var border_col: Color = (Color(1.0, 0.84, 0.28) if card.is_engine_card else elem_col) if playable else Color(0.28, 0.30, 0.36)
 
 	var card_panel := _make_panel(bg_col, border_col, 2, 8)
-	card_panel.custom_minimum_size = Vector2(154.0, 200.0)
-	if not playable:
+	card_panel.custom_minimum_size = Vector2(158.0, 202.0)
+	if not playable and not vfx_locked:
 		card_panel.modulate = Color(0.68, 0.68, 0.72, 0.92)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
+	vbox.add_theme_constant_override("separation", 4)
 	card_panel.add_child(vbox)
 
 	# 顶部属性色条
 	var color_bar := ColorRect.new()
-	color_bar.custom_minimum_size = Vector2(0.0, 10.0)
+	color_bar.custom_minimum_size = Vector2(0.0, 9.0)
 	color_bar.color = elem_col
 	vbox.add_child(color_bar)
 
@@ -727,7 +999,7 @@ func _create_card_widget(card: CardData, hand_idx: int, playable: bool, blocked_
 
 	var cost_lbl := Label.new()
 	cost_lbl.text = "%d费" % card.cost
-	cost_lbl.add_theme_font_size_override("font_size", 15)
+	cost_lbl.add_theme_font_size_override("font_size", 14)
 	cost_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.32) if playable else Color(0.60, 0.60, 0.65))
 	top_row.add_child(cost_lbl)
 
@@ -737,45 +1009,66 @@ func _create_card_widget(card: CardData, hand_idx: int, playable: bool, blocked_
 
 	var elem_lbl := Label.new()
 	elem_lbl.text = "%s·%s" % [GameEnums.element_name(card.element), GameEnums.card_type_name(card.card_type)]
-	elem_lbl.add_theme_font_size_override("font_size", 12)
+	elem_lbl.add_theme_font_size_override("font_size", 11)
 	elem_lbl.add_theme_color_override("font_color", elem_col.lightened(0.28))
 	top_row.add_child(elem_lbl)
 
 	# 卡名
 	var name_lbl := Label.new()
 	name_lbl.text = card.card_name
-	name_lbl.add_theme_font_size_override("font_size", 15)
-	name_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0) if playable else Color(0.65, 0.68, 0.74))
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56) if card.is_engine_card else (Color(0.98, 0.98, 1.0) if playable else Color(0.65, 0.68, 0.74)))
 	vbox.add_child(name_lbl)
 
+	# v2.0 特性徽章行（专属引擎 / 多段连击 / 属性计数 / 沉默提示）
+	var tags: Array[String] = []
+	if card.is_engine_card:
+		tags.append("[专属引擎]")
+	if card.hit_count > 1:
+		tags.append("×%d段" % card.hit_count)
+	if card.element_gauge_add > 0 and (card.element == GameEnums.Element.WATER or card.element == GameEnums.Element.FIRE):
+		tags.append("+%d%s计数" % [card.element_gauge_add, GameEnums.element_name(card.element)])
+	if card.poison_scale_per_stack > 0:
+		tags.append("毒×%d核爆" % card.poison_scale_per_stack)
 	if card.is_basic_attack:
-		var basic_lbl := Label.new()
-		basic_lbl.text = "[基础攻击·无视沉默]"
-		basic_lbl.add_theme_font_size_override("font_size", 11)
-		basic_lbl.add_theme_color_override("font_color", Color(0.56, 0.94, 0.74))
-		vbox.add_child(basic_lbl)
-	elif blocked_by_silence:
+		tags.append("基础攻击")
+
+	if blocked_by_silence:
 		var sil_lbl := Label.new()
 		sil_lbl.text = "【沉默禁打】"
 		sil_lbl.add_theme_font_size_override("font_size", 11)
 		sil_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.50))
 		vbox.add_child(sil_lbl)
+	elif not tags.is_empty():
+		var tag_lbl := Label.new()
+		tag_lbl.text = " · ".join(tags)
+		tag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tag_lbl.add_theme_font_size_override("font_size", 10)
+		tag_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.36) if card.is_engine_card else Color(0.56, 0.94, 0.84))
+		vbox.add_child(tag_lbl)
 
 	# 效果说明
 	var desc_lbl := Label.new()
 	desc_lbl.text = card.description
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_font_size_override("font_size", 12)
+	desc_lbl.add_theme_font_size_override("font_size", 11)
 	desc_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.95) if playable else Color(0.56, 0.58, 0.64))
 	vbox.add_child(desc_lbl)
 
 	# 出牌按钮
 	var play_btn := Button.new()
-	play_btn.text = "沉默禁打" if blocked_by_silence else ("打出" if playable else "能量不足")
+	if blocked_by_silence:
+		play_btn.text = "沉默禁打"
+	elif vfx_locked:
+		play_btn.text = "动画结算中..."
+	elif playable:
+		play_btn.text = "打出"
+	else:
+		play_btn.text = "能量不足"
 	play_btn.disabled = not playable
-	play_btn.custom_minimum_size = Vector2(0.0, 30.0)
-	play_btn.add_theme_font_size_override("font_size", 13)
+	play_btn.custom_minimum_size = Vector2(0.0, 28.0)
+	play_btn.add_theme_font_size_override("font_size", 12)
 	play_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if playable:
 		_style_button(play_btn, elem_col.darkened(0.35), elem_col.darkened(0.15), elem_col.darkened(0.45), elem_col.lightened(0.25), 2, Color.WHITE)
@@ -784,7 +1077,7 @@ func _create_card_widget(card: CardData, hand_idx: int, playable: bool, blocked_
 
 	var captured_idx: int = hand_idx
 	play_btn.pressed.connect(func() -> void:
-		if engine != null:
+		if engine != null and not _is_input_locked_by_vfx():
 			_ensure_valid_target()
 			engine.play_card(captured_idx, selected_target_idx)
 	)
@@ -807,8 +1100,11 @@ func _populate_status_tags(container: HFlowContainer, unit: CombatUnit) -> void:
 		var pill := _make_panel(_status_color(status_id).darkened(0.45), _status_color(status_id), 1, 5)
 		pill.tooltip_text = GameEnums.status_description(status_id)
 		var lbl := Label.new()
-		lbl.text = "%s %d" % [GameEnums.status_name(status_id), stacks]
-		lbl.add_theme_font_size_override("font_size", 12)
+		if status_id == GameEnums.Status.POISON:
+			lbl.text = "☠ 中毒 %d (-%d%%)" % [stacks, unit.get_poison_reduction_percent()]
+		else:
+			lbl.text = "%s %d" % [GameEnums.status_name(status_id), stacks]
+		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.add_theme_color_override("font_color", Color.WHITE)
 		pill.add_child(lbl)
 		container.add_child(pill)
@@ -816,7 +1112,7 @@ func _populate_status_tags(container: HFlowContainer, unit: CombatUnit) -> void:
 	if count == 0:
 		var none_lbl := Label.new()
 		none_lbl.text = "无异常状态"
-		none_lbl.add_theme_font_size_override("font_size", 12)
+		none_lbl.add_theme_font_size_override("font_size", 11)
 		none_lbl.add_theme_color_override("font_color", Color(0.50, 0.55, 0.64))
 		container.add_child(none_lbl)
 
@@ -866,7 +1162,7 @@ func _phase_label(phase_str: String) -> String:
 
 
 func _on_ult_button_pressed() -> void:
-	if engine == null:
+	if engine == null or _is_input_locked_by_vfx():
 		return
 	_ensure_valid_target()
 	ult_cast_requested.emit(selected_target_idx)
@@ -874,7 +1170,7 @@ func _on_ult_button_pressed() -> void:
 
 
 func _on_end_turn_pressed() -> void:
-	if engine != null:
+	if engine != null and not _is_input_locked_by_vfx():
 		engine.end_player_turn()
 
 
@@ -884,7 +1180,6 @@ func _on_ult_window_cast_pressed() -> void:
 	_ensure_valid_target()
 	ult_cast_requested.emit(selected_target_idx)
 	engine.cast_ultimate(selected_target_idx)
-	# 若引擎在回合外释放大招后仍停留在反制窗口，则自动推进敌方回合
 	if engine.phase == "ENEMY_ULT_WINDOW":
 		engine.proceed_enemy_turn()
 
@@ -911,8 +1206,8 @@ func _make_panel(bg_col: Color, border_col: Color, border_w: int, radius: int) -
 	sb.corner_radius_bottom_right = radius
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 

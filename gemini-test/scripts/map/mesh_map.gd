@@ -28,20 +28,20 @@ func build_default_map() -> void:
 	start_node_ids = [0, 4, 8]
 
 	# 12 个节点，呈多向环网/网格有机偏移分布（归一化坐标 0..1）
-	# 节点类型全覆盖：COMBAT(5), ELITE_WEAKEN(2), REST(2), SHOP(1), TREASURE(2)
-	_add_node(0, GameEnums.NodeType.COMBAT, Vector2(0.13, 0.24), "哨站入口", 1)
+	# 节点类型全覆盖：COMBAT(5), ELITE_WEAKEN(2), REST(2), SHOP(2), TREASURE(1)
+	_add_node(0, GameEnums.NodeType.COMBAT, Vector2(0.13, 0.24), "哨站入口", 0)
 	_add_node(1, GameEnums.NodeType.SHOP, Vector2(0.38, 0.12), "黑市商人", 1)
 	_add_node(2, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.64, 0.24), "供能核心·甲", 2)
 	_add_node(3, GameEnums.NodeType.TREASURE, Vector2(0.84, 0.16), "古遗物匣", 2)
 
-	_add_node(4, GameEnums.NodeType.COMBAT, Vector2(0.10, 0.52), "迷雾中道", 1)
-	_add_node(5, GameEnums.NodeType.COMBAT, Vector2(0.37, 0.49), "腐化广场", 2)
+	_add_node(4, GameEnums.NodeType.COMBAT, Vector2(0.10, 0.52), "迷雾中道", 2)
+	_add_node(5, GameEnums.NodeType.COMBAT, Vector2(0.37, 0.49), "腐化广场", 1)
 	_add_node(6, GameEnums.NodeType.REST, Vector2(0.62, 0.50), "残火营地", 2)
-	_add_node(7, GameEnums.NodeType.COMBAT, Vector2(0.91, 0.51), "裂隙回廊", 2)
+	_add_node(7, GameEnums.NodeType.COMBAT, Vector2(0.91, 0.51), "裂隙回廊", 3)
 
-	_add_node(8, GameEnums.NodeType.COMBAT, Vector2(0.14, 0.78), "荒原侧径", 1)
+	_add_node(8, GameEnums.NodeType.COMBAT, Vector2(0.14, 0.78), "荒原侧径", 0)
 	_add_node(9, GameEnums.NodeType.REST, Vector2(0.39, 0.88), "林间篝火", 1)
-	_add_node(10, GameEnums.NodeType.TREASURE, Vector2(0.65, 0.77), "密藏石室", 2)
+	_add_node(10, GameEnums.NodeType.SHOP, Vector2(0.65, 0.77), "秘境行商", 2)
 	_add_node(11, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.85, 0.84), "供能核心·乙", 2)
 
 	# 多向连通网状边：所有 12 个节点度数均 >= 4，数学保证在走满 5 节点前绝不会死胡同卡死
@@ -191,6 +191,21 @@ func get_node_count_by_type(node_type: int) -> int:
 		if int(nodes[key]["node_type"]) == node_type:
 			count += 1
 	return count
+
+
+func get_node_encounter_tier(node_id: int) -> int:
+	if not nodes.has(node_id):
+		return 0
+	return int(nodes[node_id].get("tier", 0))
+
+
+func will_node_trigger_corruption(node_id: int) -> bool:
+	if not nodes.has(node_id) or is_visited(node_id):
+		return false
+	var data: Dictionary = nodes[node_id]
+	if int(data.get("node_type", -1)) != GameEnums.NodeType.COMBAT:
+		return false
+	return ContentDB.is_normal_encounter_corrupted(get_node_encounter_tier(node_id), visited_node_ids.size())
 
 
 func has_valid_path_of_length(start_id: int, min_length: int) -> bool:

@@ -42,6 +42,8 @@ func _ensure_views() -> void:
 		map_view.node_selected.connect(_on_map_node_selected)
 	if not map_view.boss_challenge_requested.is_connected(_on_boss_challenge_requested):
 		map_view.boss_challenge_requested.connect(_on_boss_challenge_requested)
+	if not map_view.deck_editor_requested.is_connected(_on_deck_editor_requested):
+		map_view.deck_editor_requested.connect(_on_deck_editor_requested)
 	if not overlay_view.overlay_closed.is_connected(_on_overlay_closed):
 		overlay_view.overlay_closed.connect(_on_overlay_closed)
 	if not overlay_view.restart_requested.is_connected(start_new_run):
@@ -50,7 +52,7 @@ func _ensure_views() -> void:
 
 func start_new_run() -> void:
 	run_state = RunState.new()
-	run_state.deck = ContentDB.create_starter_deck()
+	run_state.init_starter_collection(ContentDB.create_starter_deck())
 	mesh_map = MeshMap.new(run_state.boss_unlock_threshold)
 	_current_battle_kind = ""
 	_battle_finished_handled = false
@@ -58,13 +60,22 @@ func start_new_run() -> void:
 	map_view.setup(mesh_map, run_state)
 	map_view.visible = true
 	combat_view.visible = false
-	overlay_view.visible = false
 	map_view.refresh()
+
+	# v2.0 开局先 4 选 1 属性核心遗物，再进入网状地图选起点
+	overlay_view.show_starting_relic_select(run_state)
+
+
+func _on_deck_editor_requested() -> void:
+	if run_state == null:
+		return
+	overlay_view.show_deck_editor(run_state)
 
 
 func _on_map_node_selected(node_id: int) -> void:
 	if mesh_map == null or run_state == null:
 		return
+	var visited_before: int = mesh_map.visited_node_ids.size()
 	if not mesh_map.move_to(node_id):
 		return
 
@@ -77,7 +88,8 @@ func _on_map_node_selected(node_id: int) -> void:
 
 	match ntype:
 		GameEnums.NodeType.COMBAT:
-			var encounter: Dictionary = ContentDB.create_normal_encounter(mesh_map.visited_node_ids.size())
+			var tier: int = mesh_map.get_node_encounter_tier(node_id)
+			var encounter: Dictionary = ContentDB.create_normal_encounter(tier, visited_before)
 			_start_combat(encounter, "NORMAL")
 		GameEnums.NodeType.ELITE_WEAKEN:
 			var encounter: Dictionary = ContentDB.create_elite_weaken_encounter()
@@ -128,6 +140,9 @@ func _on_battle_ended(victory: bool) -> void:
 		return
 	_battle_finished_handled = true
 
+	if combat_view != null and combat_view.has_method("skip_vfx"):
+		combat_view.skip_vfx()
+
 	if not victory:
 		run_state.player_hp = 0
 		overlay_view.show_run_result(false, run_state, mesh_map.visited_node_ids.size())
@@ -142,12 +157,12 @@ func _on_battle_ended(victory: bool) -> void:
 		run_state.boss_weakened_count += 1
 		var elite_gold: int = 45
 		run_state.gold += elite_gold
-		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3)
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "ELITE")
 		overlay_view.show_combat_reward(run_state, rewards, elite_gold, true)
 	else:
 		var normal_gold: int = 25
 		run_state.gold += normal_gold
-		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3)
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "NORMAL")
 		overlay_view.show_combat_reward(run_state, rewards, normal_gold, false)
 
 
