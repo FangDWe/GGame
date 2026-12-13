@@ -153,16 +153,17 @@ func _on_battle_ended(victory: bool) -> void:
 		overlay_view.show_run_result(true, run_state, mesh_map.visited_node_ids.size())
 		return
 
+	var owned_uniques: Array[String] = run_state.get_owned_unique_card_ids()
 	if _current_battle_kind == "ELITE_WEAKEN":
 		run_state.boss_weakened_count += 1
 		var elite_gold: int = 45
 		run_state.gold += elite_gold
-		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "ELITE")
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "ELITE", owned_uniques)
 		overlay_view.show_combat_reward(run_state, rewards, elite_gold, true)
 	else:
 		var normal_gold: int = 25
 		run_state.gold += normal_gold
-		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "NORMAL")
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "NORMAL", owned_uniques)
 		overlay_view.show_combat_reward(run_state, rewards, normal_gold, false)
 
 

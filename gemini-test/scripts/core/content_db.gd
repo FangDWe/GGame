@@ -25,7 +25,17 @@ static func _make_card(
 	p_poison_scale: int = 0,
 	p_is_engine: bool = false,
 	p_engine_id: String = "",
-	p_custom_desc: String = ""
+	p_custom_desc: String = "",
+	p_is_unique: bool = false,
+	p_is_opener: bool = false,
+	p_burn_scale_dmg: int = 0,
+	p_burn_scale_blk: int = 0,
+	p_double_burn_fire: bool = false,
+	p_flat_dr_turn: int = 0,
+	p_refund_on_bleed: bool = false,
+	p_frozen_splash_water: int = 0,
+	p_double_next_atk: bool = false,
+	p_upgrade_bonus_hits: int = 0
 ) -> CardData:
 	var c: CardData = CardData.new()
 	c.id = p_id
@@ -51,6 +61,16 @@ static func _make_card(
 	c.is_engine_card = p_is_engine
 	c.engine_id = p_engine_id
 	c.custom_description = p_custom_desc
+	c.is_unique = p_is_unique
+	c.is_opener = p_is_opener
+	c.burn_scale_damage = p_burn_scale_dmg
+	c.burn_scale_block = p_burn_scale_blk
+	c.double_burn_and_fire_turn = p_double_burn_fire
+	c.flat_damage_reduction_turn = p_flat_dr_turn
+	c.refund_on_bleed = p_refund_on_bleed
+	c.frozen_splash_water = p_frozen_splash_water
+	c.double_next_attack = p_double_next_atk
+	c.upgrade_bonus_hits = p_upgrade_bonus_hits
 	c.refresh_description()
 	return c
 
@@ -71,7 +91,8 @@ static func _make_engine_card(
 		0, 0, 0, 0, -1, 0, -1, 0,
 		false, false, false, false,
 		1, 0, 0,
-		true, p_engine_id, p_desc
+		true, p_engine_id, p_desc,
+		true, true
 	)
 
 
@@ -114,7 +135,7 @@ static func _make_enemy(
 
 
 static func create_starter_deck() -> Array[CardData]:
-	# v2.0 初始收藏池：15 张（开局直接满足最小出战数，覆盖基础攻防与四属性差异化起步牌）
+	# v3.0 初始收藏池：15 张（水系计数统一改为 +1）
 	var deck: Array[CardData] = []
 	for _i: int in range(4):
 		deck.append(_make_card(
@@ -126,13 +147,13 @@ static func create_starter_deck() -> Array[CardData]:
 			"basic_defend", "基础防御", 1, GameEnums.CardType.SKILL, GameEnums.Element.NONE,
 			0, 5
 		))
-	# 水属性起步牌（仅涨水计数，不直接冻结）
+	# 水属性起步牌（v3.0 全部水攻计数统一 +1）
 	for _w: int in range(2):
 		deck.append(_make_card(
 			"water_bolt", "水流箭", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WATER,
-			5, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 2
+			5, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 1
 		))
-	# 火属性起步牌（仅涨火计数，满4触发2层燃烧）
+	# 火属性起步牌（涨火计数，满4/3触发2层燃烧）
 	for _f: int in range(2):
 		deck.append(_make_card(
 			"ember_dart", "火星矢", 1, GameEnums.CardType.ATTACK, GameEnums.Element.FIRE,
@@ -156,8 +177,8 @@ static func create_starter_deck() -> Array[CardData]:
 
 
 static func get_engine_card_pool() -> Array[CardData]:
+	# 全部 8 张属性专属过牌/能力卡均带【唯一 + 先机】
 	var pool: Array[CardData] = []
-	# 火专属过牌 & 能力
 	pool.append(_make_engine_card(
 		"fire_draw", "余烬循环", 1, GameEnums.Element.FIRE,
 		"【火过牌】被燃烧敌人攻击时抽1张卡（回合开始不清空手牌）；敌人受燃烧伤害时获得伤害×0.5护甲"
@@ -166,7 +187,6 @@ static func get_engine_card_pool() -> Array[CardData]:
 		"fire_power", "炎狱核心", 2, GameEnums.Element.FIRE,
 		"【火能力】每次附加燃烧时获得1点能量；敌人受到的燃烧伤害×2"
 	))
-	# 水专属过牌 & 能力
 	pool.append(_make_engine_card(
 		"water_draw", "冰潮涌动", 1, GameEnums.Element.WATER,
 		"【水过牌】下回合开始时每有1名冻结或刚解冻敌人额外抽2张；敌人进入冻结时抽1张并回1能量"
@@ -175,7 +195,6 @@ static func get_engine_card_pool() -> Array[CardData]:
 		"water_power", "绝对零度", 2, GameEnums.Element.WATER,
 		"【水能力】敌人被冻结时周围敌人+1水计数；冻结敌人被击杀时将冻结转移给另一存活敌人"
 	))
-	# 木专属过牌 & 能力
 	pool.append(_make_engine_card(
 		"wood_draw", "剧毒汲取", 1, GameEnums.Element.WOOD,
 		"【木过牌】攻击中毒层数>10的敌人时，抽1张卡"
@@ -184,7 +203,6 @@ static func get_engine_card_pool() -> Array[CardData]:
 		"wood_power", "森罗毒域", 2, GameEnums.Element.WOOD,
 		"【木能力】中毒敌伤害-50%（与降攻乘算）；对中毒敌增伤层数×5%；我方所有攻击额外+1层中毒"
 	))
-	# 物理专属过牌 & 能力
 	pool.append(_make_engine_card(
 		"physical_draw", "血战节奏", 1, GameEnums.Element.PHYSICAL,
 		"【物理过牌】每累计施加4层流血，抽1张卡"
@@ -199,18 +217,19 @@ static func get_engine_card_pool() -> Array[CardData]:
 static func get_non_engine_reward_cards() -> Array[CardData]:
 	var pool: Array[CardData] = []
 
-	# === 水属性（控制：涨水计数为主 + 高费/0伤直控牌）===
-	pool.append(_make_card(
-		"tidal_pulse", "潮汐脉冲", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WATER,
-		6, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 2
-	))
+	# === 水属性（控制：水攻计数全部改为 +1；移除潮汐脉冲；新增寒波扩散）===
 	pool.append(_make_card(
 		"frost_spray", "寒霜散射", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WATER,
-		4, 0, 0, 0, -1, 0, -1, 0, false, false, true, false, 1, 2
+		4, 0, 0, 0, -1, 0, -1, 0, false, false, true, false, 1, 1
 	))
 	pool.append(_make_card(
 		"ice_shatter", "碎冰强击", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WATER,
 		6, 0, 0, 0, -1, 0, GameEnums.Status.FREEZE, 10, false, false, false, false, 1, 1
+	))
+	pool.append(_make_card(
+		"frost_ripple", "寒波扩散", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WATER,
+		4, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 1, 0,
+		false, "", "", false, false, 0, 0, false, 0, false, 1
 	))
 	pool.append(_make_card(
 		"glacial_seal", "绝对冰封", 2, GameEnums.CardType.SKILL, GameEnums.Element.WATER,
@@ -225,11 +244,7 @@ static func get_non_engine_reward_cards() -> Array[CardData]:
 		0, 0, 0, 0, GameEnums.Status.HALLUCINATION, 2, -1, 0, false, false, true
 	))
 
-	# === 火属性（DoT：涨火计数牌 + 多张直接附着燃烧的火牌）===
-	pool.append(_make_card(
-		"flare_bolt", "烈焰箭", 1, GameEnums.CardType.ATTACK, GameEnums.Element.FIRE,
-		6, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 2
-	))
+	# === 火属性（DoT 与直燃：移除烈焰箭；新增燃魂盾击、炽焰增幅）===
 	pool.append(_make_card(
 		"cinder_wave", "余烬浪潮", 1, GameEnums.CardType.ATTACK, GameEnums.Element.FIRE,
 		4, 0, 0, 0, -1, 0, -1, 0, false, false, true, false, 1, 2
@@ -250,8 +265,18 @@ static func get_non_engine_reward_cards() -> Array[CardData]:
 		"flame_detonate", "烈焰引爆", 1, GameEnums.CardType.ATTACK, GameEnums.Element.FIRE,
 		6, 0, 0, 0, -1, 0, GameEnums.Status.BURN, 8, false, false, false, false, 1, 1
 	))
+	pool.append(_make_card(
+		"ember_aegis_strike", "燃魂盾击", 1, GameEnums.CardType.ATTACK, GameEnums.Element.FIRE,
+		4, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 1, 0,
+		false, "", "", false, false, 1, 1
+	))
+	pool.append(_make_card(
+		"blaze_amplify", "炽焰增幅", 1, GameEnums.CardType.SKILL, GameEnums.Element.FIRE,
+		0, 0, 0, 0, -1, 0, -1, 0, false, false, false, true, 1, 0, 0,
+		false, "", "", false, false, 0, 0, true
+	))
 
-	# === 木属性（一击大数字：叠毒牌 + 按中毒层数核爆终结技）===
+	# === 木属性（中毒与大数字：移除蚀毒之牙/森罗核爆；枯萎裁决基础伤 12->7；新增树皮护佑）===
 	pool.append(_make_card(
 		"toxic_spores", "毒雾孢子", 1, GameEnums.CardType.SKILL, GameEnums.Element.WOOD,
 		0, 0, 0, 0, GameEnums.Status.POISON, 3, -1, 0, false, false, true
@@ -261,34 +286,24 @@ static func get_non_engine_reward_cards() -> Array[CardData]:
 		0, 4, 0, 0, GameEnums.Status.POISON, 4
 	))
 	pool.append(_make_card(
-		"blight_fang", "蚀毒之牙", 1, GameEnums.CardType.ATTACK, GameEnums.Element.WOOD,
-		6, 0, 0, 0, GameEnums.Status.POISON, 3
-	))
-	pool.append(_make_card(
-		"cataclysm_bloom", "森罗核爆", 2, GameEnums.CardType.ATTACK, GameEnums.Element.WOOD,
-		10, 0, 0, 0, -1, 0, -1, 0, false, false, false, false, 1, 0, 3
-	))
-	pool.append(_make_card(
 		"wither_verdict", "枯萎裁决", 2, GameEnums.CardType.ATTACK, GameEnums.Element.WOOD,
-		12, 0, 0, 0, GameEnums.Status.POISON, 2, -1, 0, false, false, false, false, 1, 0, 2
+		7, 0, 0, 0, GameEnums.Status.POISON, 2, -1, 0, false, false, false, false, 1, 0, 2
 	))
 	pool.append(_make_card(
 		"briar_barrier", "荆棘壁垒", 1, GameEnums.CardType.SKILL, GameEnums.Element.WOOD,
 		0, 8, 0, 0, GameEnums.Status.POISON, 1
 	))
+	pool.append(_make_card(
+		"bark_ward", "树皮护佑", 1, GameEnums.CardType.SKILL, GameEnums.Element.WOOD,
+		0, 0, 0, 0, -1, 0, -1, 0, false, false, false, true, 1, 0, 0,
+		false, "", "", false, false, 0, 0, false, 2
+	))
 
-	# === 物理属性（连击：低费多段攻击 + 快速叠流血）===
+	# === 物理属性（连击与流血：移除血刃处决/锯齿双刺/狂风四连；连斩3->4段；新增嗜血突刺）===
 	pool.append(_make_card(
-		"triple_slash", "三连疾斩", 1, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
-		3, 0, 0, 0, -1, 0, -1, 0, true, false, false, false, 3
-	))
-	pool.append(_make_card(
-		"blade_flurry", "狂风四连", 1, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
-		2, 0, 0, 0, GameEnums.Status.BLEED, 1, -1, 0, false, false, false, false, 4
-	))
-	pool.append(_make_card(
-		"serrated_twin", "锯齿双刺", 0, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
-		2, 0, 0, 0, GameEnums.Status.BLEED, 1, -1, 0, true, false, false, false, 2
+		"combo_slash", "连斩", 1, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
+		3, 0, 0, 0, -1, 0, -1, 0, true, false, false, false, 3, 0, 0,
+		false, "", "", false, false, 0, 0, false, 0, false, 0, false, 1
 	))
 	pool.append(_make_card(
 		"crimson_rain", "血雨旋风", 2, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
@@ -299,14 +314,34 @@ static func get_non_engine_reward_cards() -> Array[CardData]:
 		5, 0, 0, 0, GameEnums.Status.BLEED, 4
 	))
 	pool.append(_make_card(
-		"blood_execute", "血刃处决", 1, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
-		6, 0, 0, 0, -1, 0, GameEnums.Status.BLEED, 6, false, false, false, false, 2
+		"blood_lunge", "嗜血突刺", 1, GameEnums.CardType.ATTACK, GameEnums.Element.PHYSICAL,
+		5, 0, 0, 0, -1, 0, -1, 0, true, false, false, false, 1, 0, 0,
+		false, "", "", false, false, 0, 0, false, 0, true
 	))
 
-	# === 少量无属性战术控制/纯防卡（大幅减少通用过牌与能力）===
+	# === 通用过渡（唯一）与通用战术牌（移除幻痛冲击；新增5张通用牌）===
 	pool.append(_make_card(
-		"psyche_bolt", "幻痛冲击", 1, GameEnums.CardType.ATTACK, GameEnums.Element.NONE,
-		5, 0, 0, 0, GameEnums.Status.HALLUCINATION, 2, GameEnums.Status.HALLUCINATION, 6
+		"generic_draw", "战术补给", 1, GameEnums.CardType.SKILL, GameEnums.Element.NONE,
+		0, 0, 3, 0, -1, 0, -1, 0, false, false, false, true, 1, 0, 0,
+		false, "", "", true, false
+	))
+	pool.append(_make_card(
+		"generic_energy", "魔力涌动", 0, GameEnums.CardType.SKILL, GameEnums.Element.NONE,
+		0, 0, 0, 2, -1, 0, -1, 0, false, true, false, true, 1, 0, 0,
+		false, "", "", true, false
+	))
+	pool.append(_make_card(
+		"quick_strike", "迅捷一击", 1, GameEnums.CardType.ATTACK, GameEnums.Element.NONE,
+		5, 0, 1
+	))
+	pool.append(_make_card(
+		"expose_strike", "破绽打击", 1, GameEnums.CardType.ATTACK, GameEnums.Element.NONE,
+		5, 0, 0, 0, GameEnums.Status.VULNERABLE, 2
+	))
+	pool.append(_make_card(
+		"double_next_attack", "蓄力倍击", 1, GameEnums.CardType.SKILL, GameEnums.Element.NONE,
+		0, 0, 0, 0, -1, 0, -1, 0, false, false, false, true, 1, 0, 0,
+		false, "", "", false, false, 0, 0, false, 0, false, 0, true
 	))
 	pool.append(_make_card(
 		"iron_fortress", "钢铁要塞", 2, GameEnums.CardType.SKILL, GameEnums.Element.NONE,
@@ -332,14 +367,28 @@ static func get_engine_drop_chance(source: String) -> float:
 	return 0.15
 
 
-static func get_random_reward_cards(count: int = 3, source: String = "NORMAL") -> Array[CardData]:
+static func get_random_reward_cards(
+	count: int = 3,
+	source: String = "NORMAL",
+	owned_unique_ids: Array[String] = []
+) -> Array[CardData]:
 	var take: int = maxi(0, count)
 	if take == 0:
 		return []
 
 	var upper: String = source.to_upper()
-	var engines: Array[CardData] = get_engine_card_pool()
-	var normals: Array[CardData] = get_non_engine_reward_cards()
+	var engines: Array[CardData] = []
+	for e: CardData in get_engine_card_pool():
+		if e.is_unique and owned_unique_ids.has(e.id):
+			continue
+		engines.append(e)
+
+	var normals: Array[CardData] = []
+	for n: CardData in get_non_engine_reward_cards():
+		if n.is_unique and owned_unique_ids.has(n.id):
+			continue
+		normals.append(n)
+
 	engines.shuffle()
 	normals.shuffle()
 
@@ -359,7 +408,6 @@ static func get_random_reward_cards(count: int = 3, source: String = "NORMAL") -
 	for j: int in range(mini(remain, normals.size())):
 		result.append(normals[j].duplicate_card())
 
-	# 若所需数量大于非引擎卡数量，兜底从剩余引擎卡补齐
 	var extra_idx: int = engine_count
 	while result.size() < take and extra_idx < engines.size():
 		result.append(engines[extra_idx].duplicate_card())
@@ -386,6 +434,7 @@ static func get_engine_card_by_id(engine_id: String) -> CardData:
 	return null
 
 
+# === 敌人配置（v3.0：彻底清除敌方冻结/沉默/幻觉控制意图，仅保留伤害/护甲/数值异常/召唤）===
 static func _create_goblin_raider(bonus_hp: int = 0) -> EnemyData:
 	var intents: Array[Dictionary] = [
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 7, -1, 0, "猛击 7"),
@@ -398,7 +447,7 @@ static func _create_goblin_raider(bonus_hp: int = 0) -> EnemyData:
 static func _create_plague_shaman(bonus_hp: int = 0) -> EnemyData:
 	var intents: Array[Dictionary] = [
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 5, GameEnums.Status.POISON, 1, "毒箭 5 + 中毒1"),
-		_make_intent(GameEnums.EnemyIntentType.DEBUFF, 0, GameEnums.Status.SILENCE, 1, "缄默咒印(沉默1)"),
+		_make_intent(GameEnums.EnemyIntentType.DEBUFF, 0, GameEnums.Status.POISON, 2, "毒雾喷射(中毒2)"),
 		_make_intent(GameEnums.EnemyIntentType.DEFEND, 7, -1, 0, "藤蔓护盾 +7"),
 	]
 	return _make_enemy("plague_shaman", "毒沼萨满", 20 + bonus_hp, intents)
@@ -407,7 +456,7 @@ static func _create_plague_shaman(bonus_hp: int = 0) -> EnemyData:
 static func _create_cinder_imp(bonus_hp: int = 0) -> EnemyData:
 	var intents: Array[Dictionary] = [
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, GameEnums.Status.BURN, 2, "火球 6 + 燃烧2"),
-		_make_intent(GameEnums.EnemyIntentType.DEBUFF, 0, GameEnums.Status.HALLUCINATION, 1, "致幻黑烟(幻觉1)"),
+		_make_intent(GameEnums.EnemyIntentType.DEBUFF, 0, GameEnums.Status.BURN, 3, "余烬喷吐(燃烧3)"),
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 8, -1, 0, "烈焰冲撞 8"),
 	]
 	return _make_enemy("cinder_imp", "焦炭小鬼", 18 + bonus_hp, intents)
@@ -425,7 +474,7 @@ static func _create_iron_sentinel(bonus_hp: int = 0) -> EnemyData:
 static func _create_corrupt_cultist(bonus_hp: int = 0) -> EnemyData:
 	var intents: Array[Dictionary] = [
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 7, -1, 0, "暗影斩 7"),
-		_make_intent(GameEnums.EnemyIntentType.ATTACK, 4, GameEnums.Status.SILENCE, 1, "封语打击 4 + 沉默1"),
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, 5, GameEnums.Status.BLEED, 2, "血刃斩击 5 + 流血2"),
 		_make_intent(GameEnums.EnemyIntentType.DEFEND, 5, -1, 0, "暗影障壁 +5"),
 	]
 	return _make_enemy("corrupt_cultist", "腐化信徒", 21 + bonus_hp, intents)
@@ -479,15 +528,15 @@ static func create_normal_encounter(tier: int, visited_count: int = 0) -> Dictio
 
 static func create_elite_weaken_encounter() -> Dictionary:
 	var intents: Array[Dictionary] = [
-		_make_intent(GameEnums.EnemyIntentType.ATTACK, 10, -1, 0, "深渊重击 10"),
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, 11, -1, 0, "深渊重击 11"),
 		_make_intent(GameEnums.EnemyIntentType.DEFEND, 9, -1, 0, "供能护盾 +9"),
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, 8, GameEnums.Status.POISON, 2, "毒蚀射线 8 + 中毒2"),
-		_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, GameEnums.Status.SILENCE, 1, "缄默震荡 6 + 沉默1"),
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, 7, GameEnums.Status.BURN, 2, "炽热脉冲 7 + 燃烧2"),
 	]
 	var elite: EnemyData = _make_enemy(
 		"boss_core_warden",
 		"深渊供能守卫",
-		42,
+		44,
 		intents,
 		false,
 		true,
@@ -498,29 +547,50 @@ static func create_elite_weaken_encounter() -> Dictionary:
 		"enemies": enemies,
 		"event": GameEnums.BattleEvent.NONE,
 		"title": "【削弱精英】深渊供能守卫",
-		"weaken_summary": "击败后永久削弱最终 Boss（生命 -20、攻击 -3，并解除腐化事件）",
+		"weaken_summary": "击败后永久削弱最终 Boss（生命 -25、攻击 -4、削弱召唤爪牙，并解除腐化事件）",
 	}
+
+
+static func create_boss_minion_enemy(weakened_count: int = 0) -> EnemyData:
+	var is_weakened: bool = weakened_count >= 1
+	var hp: int = 12 if is_weakened else 20
+	var atk1: int = 6 if is_weakened else 8
+	var def1: int = 4 if is_weakened else 6
+	var atk2: int = 5 if is_weakened else 7
+	var intents: Array[Dictionary] = [
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk1, GameEnums.Status.BLEED, 1, "利爪撕咬 %d + 流血1" % atk1),
+		_make_intent(GameEnums.EnemyIntentType.DEFEND, def1, -1, 0, "暗影护甲 +%d" % def1),
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk2, GameEnums.Status.POISON, 1, "毒液扑击 %d + 中毒1" % atk2),
+	]
+	return _make_enemy(
+		"abyss_minion",
+		"深渊爪牙",
+		hp,
+		intents,
+		false,
+		false,
+		false
+	)
 
 
 static func create_boss_encounter(weakened_count: int) -> Dictionary:
 	var effective_weaken: int = maxi(0, weakened_count)
-	var base_hp: int = 95
-	var boss_hp: int = maxi(45, base_hp - effective_weaken * 20)
-	var atk_reduction: int = mini(6, effective_weaken * 3)
-	var def_reduction: int = mini(6, effective_weaken * 2)
+	var base_hp: int = 125
+	var boss_hp: int = maxi(65, base_hp - effective_weaken * 25)
+	var atk_reduction: int = mini(8, effective_weaken * 4)
+	var def_reduction: int = mini(6, effective_weaken * 3)
 
-	var atk1: int = maxi(4, 14 - atk_reduction)
-	var atk2: int = maxi(4, 11 - atk_reduction)
-	var def1: int = maxi(5, 12 - def_reduction)
-	var atk3: int = maxi(4, 10 - atk_reduction)
-	var atk4: int = maxi(5, 16 - atk_reduction)
+	var atk1: int = maxi(6, 18 - atk_reduction)
+	var atk2: int = maxi(5, 14 - atk_reduction)
+	var def1: int = maxi(6, 14 - def_reduction)
+	var atk3: int = maxi(6, 17 - atk_reduction)
 
 	var boss_intents: Array[Dictionary] = [
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk1, -1, 0, "深渊重斩 %d" % atk1),
+		_make_intent(GameEnums.EnemyIntentType.SUMMON, 0, -1, 0, "召唤随从：深渊爪牙"),
 		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk2, GameEnums.Status.BURN, 3, "狱火焚烧 %d + 燃烧3" % atk2),
 		_make_intent(GameEnums.EnemyIntentType.DEFEND, def1, -1, 0, "腐化结界 +%d" % def1),
-		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk3, GameEnums.Status.HALLUCINATION, 1, "迷幻冲击 %d + 幻觉1" % atk3),
-		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk4, GameEnums.Status.BLEED, 2, "终焉撕裂 %d + 流血2" % atk4),
+		_make_intent(GameEnums.EnemyIntentType.ATTACK, atk3, GameEnums.Status.BLEED, 2, "终焉撕裂 %d + 流血2" % atk3),
 	]
 
 	var boss_name: String = "深渊腐化领主" if effective_weaken == 0 else "深渊腐化领主（削弱）"
@@ -542,17 +612,17 @@ static func create_boss_encounter(weakened_count: int) -> Dictionary:
 	if effective_weaken == 0:
 		battle_event = GameEnums.BattleEvent.CORRUPTION
 		var acolyte_intents: Array[Dictionary] = [
-			_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, GameEnums.Status.POISON, 1, "腐毒打击 6 + 中毒1"),
+			_make_intent(GameEnums.EnemyIntentType.ATTACK, 7, GameEnums.Status.POISON, 1, "腐毒打击 7 + 中毒1"),
 			_make_intent(GameEnums.EnemyIntentType.DEFEND, 6, -1, 0, "献祭护盾 +6"),
 		]
-		var acolyte: EnemyData = _make_enemy("corrupt_acolyte", "腐化侍从", 18, acolyte_intents)
+		var acolyte: EnemyData = _make_enemy("corrupt_acolyte", "腐化侍从", 20, acolyte_intents)
 		enemies.append(acolyte)
 		title = "【Boss 决战】深渊腐化领主（完全体）"
-		weaken_summary = "完全体 Boss（未削弱）：生命 %d、全额攻击、附带【腐化】事件与腐化侍从" % boss_hp
+		weaken_summary = "完全体 Boss（未削弱）：生命 %d、全额攻击、召唤 20HP 爪牙、附带【腐化】事件与侍从" % boss_hp
 	else:
 		battle_event = GameEnums.BattleEvent.NONE
 		title = "【Boss 决战】深渊腐化领主（已削弱 x%d）" % effective_weaken
-		weaken_summary = "已削弱 %d 次：Boss 生命 -%d、攻击 -%d，已解除【腐化】事件与腐化侍从" % [
+		weaken_summary = "已削弱 %d 次：Boss 生命 -%d、攻击 -%d、爪牙削弱至 12HP，已解除【腐化】事件与侍从" % [
 			effective_weaken,
 			base_hp - boss_hp,
 			atk_reduction,
@@ -589,28 +659,32 @@ static func get_core_relics() -> Array[Dictionary]:
 			"name": "水核遗物",
 			"element": GameEnums.Element.WATER,
 			"is_core": true,
-			"description": "水属性异常触发计数门槛由 4 降为 3",
+			"is_energy_relic": false,
+			"description": "水属性异常触发计数门槛由 4 降为 3（战前单装备生效）",
 		},
 		{
 			"id": "core_fire",
 			"name": "火核遗物",
 			"element": GameEnums.Element.FIRE,
 			"is_core": true,
-			"description": "火属性异常触发计数门槛由 4 降为 3",
+			"is_energy_relic": false,
+			"description": "火属性异常触发计数门槛由 4 降为 3（战前单装备生效）",
 		},
 		{
 			"id": "core_wood",
 			"name": "木核遗物",
 			"element": GameEnums.Element.WOOD,
 			"is_core": true,
-			"description": "每次施加中毒时额外增加 1 层",
+			"is_energy_relic": false,
+			"description": "每次施加中毒时额外增加 1 层（战前单装备生效）",
 		},
 		{
 			"id": "core_physical",
 			"name": "物理核遗物",
 			"element": GameEnums.Element.PHYSICAL,
 			"is_core": true,
-			"description": "每次施加流血时额外增加 1 层",
+			"is_energy_relic": false,
+			"description": "每次施加流血时额外增加 1 层（战前单装备生效）",
 		},
 	]
 	return core_relics
@@ -623,40 +697,81 @@ static func get_core_relic_by_id(relic_id: String) -> Dictionary:
 	return {}
 
 
-static func get_all_relics() -> Array[Dictionary]:
+static func get_energy_relics() -> Array[Dictionary]:
+	var energy_relics: Array[Dictionary] = [
+		{
+			"id": "energy_hp_curse",
+			"name": "血契核心",
+			"is_core": false,
+			"is_energy_relic": true,
+			"description": "【能量遗物·互斥】每回合行动能量 +1，但最大生命 -20（最低保留 10）",
+		},
+		{
+			"id": "energy_draw_curse",
+			"name": "凝神核心",
+			"is_core": false,
+			"is_energy_relic": true,
+			"description": "【能量遗物·互斥】每回合行动能量 +1，但每回合抽牌 -1",
+		},
+		{
+			"id": "energy_deck_curse",
+			"name": "扩容核心",
+			"is_core": false,
+			"is_energy_relic": true,
+			"description": "【能量遗物·互斥】每回合行动能量 +1，但大/小牌库上限 +3（23 / 18）",
+		},
+	]
+	return energy_relics
+
+
+static func get_regular_relics() -> Array[Dictionary]:
 	var relics: Array[Dictionary] = [
 		{
 			"id": "iron_shell",
 			"name": "铁壳护符",
 			"is_core": false,
+			"is_energy_relic": false,
 			"description": "每场战斗开始时获得 6 点护甲",
 		},
 		{
 			"id": "element_core",
 			"name": "元素共鸣核",
 			"is_core": false,
+			"is_energy_relic": false,
 			"description": "每回合首次打出属性牌时额外获得 +1 大招充能",
 		},
 		{
 			"id": "vampire_fang",
 			"name": "噬血之牙",
 			"is_core": false,
+			"is_energy_relic": false,
 			"description": "每击杀一名敌人恢复 4 点生命",
 		},
 		{
 			"id": "serrated_edge",
 			"name": "锯齿刃",
 			"is_core": false,
+			"is_energy_relic": false,
 			"description": "每场战斗开始时对所有敌人施加 2 层流血",
 		},
 		{
 			"id": "frost_lantern",
 			"name": "霜魂提灯",
 			"is_core": false,
+			"is_energy_relic": false,
 			"description": "每场战斗开始时获得 +2 点大招充能",
 		},
 	]
 	return relics
+
+
+static func get_all_relics() -> Array[Dictionary]:
+	var combined: Array[Dictionary] = []
+	for r: Dictionary in get_regular_relics():
+		combined.append(r)
+	for er: Dictionary in get_energy_relics():
+		combined.append(er)
+	return combined
 
 
 static func get_random_relic(owned_ids: Array[String]) -> Dictionary:
@@ -669,3 +784,19 @@ static func get_random_relic(owned_ids: Array[String]) -> Dictionary:
 		return {}
 	available.shuffle()
 	return available[0].duplicate(true)
+
+
+static func get_shop_regular_relic_offers(owned_ids: Array[String], count: int = 2) -> Array[Dictionary]:
+	var available: Array[Dictionary] = []
+	for relic: Dictionary in get_all_relics():
+		var relic_id: String = str(relic.get("id", ""))
+		if not owned_ids.has(relic_id):
+			available.append(relic)
+	if available.is_empty():
+		return []
+	available.shuffle()
+	var take: int = mini(maxi(0, count), available.size())
+	var offers: Array[Dictionary] = []
+	for i: int in range(take):
+		offers.append(available[i].duplicate(true))
+	return offers

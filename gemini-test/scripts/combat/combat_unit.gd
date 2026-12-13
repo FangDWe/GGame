@@ -4,6 +4,7 @@ extends RefCounted
 const BLEED_DAMAGE_PER_STACK: int = 2
 const POISON_REDUCTION_PER_STACK: float = 0.05
 const POISON_MAX_REDUCTION: float = 0.60
+const VULNERABLE_MULTIPLIER: float = 1.25
 
 var unit_name: String = ""
 var hp: int = 1
@@ -16,7 +17,7 @@ var intent_index: int = 0
 var current_intent: Dictionary = {}
 var death_processed: bool = false
 
-# v2.0 属性计数槽与冻结周期追踪
+# v2.0/v3.0 属性计数槽与冻结周期追踪
 var water_gauge: int = 0
 var fire_gauge: int = 0
 var was_frozen_this_cycle: bool = false
@@ -95,10 +96,18 @@ func get_bleed_bonus_damage() -> int:
 	return get_status(GameEnums.Status.BLEED) * BLEED_DAMAGE_PER_STACK
 
 
-func get_incoming_damage(raw_amount: int) -> int:
+func has_vulnerable() -> bool:
+	return get_status(GameEnums.Status.VULNERABLE) > 0
+
+
+func get_incoming_damage(raw_amount: int, final_multiplier: float = 1.0) -> int:
 	if raw_amount <= 0:
 		return 0
-	return raw_amount + get_bleed_bonus_damage()
+	var after_bleed: int = raw_amount + get_bleed_bonus_damage()
+	var after_vuln: int = int(floor(float(after_bleed) * VULNERABLE_MULTIPLIER)) if has_vulnerable() else after_bleed
+	if absf(final_multiplier - 1.0) > 0.0001:
+		return maxi(0, int(floor(float(after_vuln) * final_multiplier)))
+	return after_vuln
 
 
 func get_poison_reduction() -> float:
@@ -124,16 +133,23 @@ func apply_poison_modifier(base_value: int) -> int:
 	return maxi(0, int(floor(float(base_value) * get_poison_factor())))
 
 
-func take_damage_detailed(raw_amount: int) -> Dictionary:
+func take_damage_detailed(raw_amount: int, final_multiplier: float = 1.0) -> Dictionary:
 	if raw_amount <= 0 or not is_alive():
 		return {
 			"total": 0,
 			"blocked": 0,
 			"hp_lost": 0,
 			"bleed_bonus": 0,
+			"vulnerable_bonus": 0,
 		}
 	var bleed_bonus: int = get_bleed_bonus_damage()
-	var total_damage: int = raw_amount + bleed_bonus
+	var after_bleed: int = raw_amount + bleed_bonus
+	var after_vuln: int = int(floor(float(after_bleed) * VULNERABLE_MULTIPLIER)) if has_vulnerable() else after_bleed
+	var vulnerable_bonus: int = after_vuln - after_bleed
+	var total_damage: int = after_vuln
+	if absf(final_multiplier - 1.0) > 0.0001:
+		total_damage = maxi(0, int(floor(float(after_vuln) * final_multiplier)))
+
 	var blocked: int = mini(block, total_damage)
 	block -= blocked
 	var remaining: int = total_damage - blocked
@@ -145,6 +161,7 @@ func take_damage_detailed(raw_amount: int) -> Dictionary:
 		"blocked": blocked,
 		"hp_lost": hp_lost,
 		"bleed_bonus": bleed_bonus,
+		"vulnerable_bonus": vulnerable_bonus,
 	}
 
 

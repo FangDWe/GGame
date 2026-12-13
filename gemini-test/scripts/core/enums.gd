@@ -16,6 +16,7 @@ enum Status {
 	POISON,
 	BURN,
 	BLEED,
+	VULNERABLE,
 }
 
 enum CardType {
@@ -42,6 +43,7 @@ enum EnemyIntentType {
 	DEFEND,
 	BUFF,
 	DEBUFF,
+	SUMMON,
 }
 
 
@@ -73,6 +75,8 @@ static func status_name(s: int) -> String:
 			return "燃烧"
 		Status.BLEED:
 			return "流血"
+		Status.VULNERABLE:
+			return "易伤"
 		_:
 			return "未知"
 
@@ -91,6 +95,8 @@ static func status_description(s: int) -> String:
 			return "回合结束受到层数持续伤害（火计数满触发2层）"
 		Status.BLEED:
 			return "受击每层额外+2伤害"
+		Status.VULNERABLE:
+			return "受到的伤害增加25%（回合末衰减1层）"
 		_:
 			return ""
 
@@ -141,6 +147,8 @@ static func intent_type_name(t: int) -> String:
 			return "强化"
 		EnemyIntentType.DEBUFF:
 			return "减益"
+		EnemyIntentType.SUMMON:
+			return "召唤"
 		_:
 			return "意图"
 

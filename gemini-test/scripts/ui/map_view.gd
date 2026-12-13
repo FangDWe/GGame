@@ -221,21 +221,31 @@ func refresh() -> void:
 
 	var active_count: int = run_state.get_active_deck().size()
 	var collection_count: int = run_state.collection.size()
-	var mode_tag: String = "大20" if run_state.deck_size_mode == RunState.DECK_SIZE_LARGE else "小15"
-	_deck_editor_button.text = "【编辑牌库 (%s)】\n出战 %d/%d · 收藏 %d" % [
+	var eff_limit: int = run_state.get_effective_deck_limit()
+	var mode_tag: String = ("大%d" % eff_limit) if run_state.deck_size_mode == RunState.DECK_SIZE_LARGE else ("小%d" % eff_limit)
+	_deck_editor_button.text = "【牌库与核心 (%s)】\n出战 %d/%d · 收藏 %d" % [
 		mode_tag,
 		active_count,
-		run_state.deck_size_mode,
+		eff_limit,
 		collection_count,
 	]
 
-	if run_state.relics.is_empty():
-		_relic_label.text = "💎 遗物: 无（探索宝箱节点获取遗物）"
-	else:
-		var relic_names: Array[String] = []
-		for r: Dictionary in run_state.relics:
-			relic_names.append(str(r.get("name", "未知遗物")))
-		_relic_label.text = "💎 遗物 (%d): %s" % [relic_names.size(), "、".join(relic_names)]
+	var core_relic: Dictionary = ContentDB.get_core_relic_by_id(run_state.equipped_core_relic_id)
+	var core_name: String = str(core_relic.get("name", "未装备")) if not core_relic.is_empty() else "未装备"
+	var owned_cores_cnt: int = run_state.get_owned_core_relics().size()
+	var energy_relic: Dictionary = run_state.get_equipped_energy_relic()
+	var energy_str: String = str(energy_relic.get("name", "无")) if not energy_relic.is_empty() else "无"
+	var other_names: Array[String] = []
+	for r: Dictionary in run_state.relics:
+		if not bool(r.get("is_core", false)) and not bool(r.get("is_energy_relic", false)):
+			other_names.append(str(r.get("name", "遗物")))
+	var other_str: String = "、".join(other_names) if not other_names.is_empty() else "无"
+	_relic_label.text = "💎 装备核心: %s(共%d个) ｜ ⚡能量遗物: %s ｜ 常规遗物: %s" % [
+		core_name,
+		owned_cores_cnt,
+		energy_str,
+		other_str,
+	]
 
 	# 刷新 Boss 按钮
 	var can_boss: bool = mesh_map.can_challenge_boss()

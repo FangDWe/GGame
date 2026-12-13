@@ -662,10 +662,11 @@ func refresh() -> void:
 	# 顶部信息
 	_title_label.text = engine.encounter_title
 	_turn_label.text = "第 %d 回合 · %s" % [engine.turn_number, _phase_label(engine.phase)]
-	_pile_label.text = "抽牌: %d | 弃牌: %d | 消耗: %d" % [
+	_pile_label.text = "抽牌: %d | 弃牌: %d | 消耗: %d | 每回抽 %d" % [
 		engine.draw_pile.size(),
 		engine.discard_pile.size(),
 		engine.exhaust_pile.size(),
+		engine.turn_draw_count,
 	]
 
 	# 动态事件横幅
@@ -731,13 +732,42 @@ func _populate_active_engines() -> void:
 		child.queue_free()
 
 	var engine_ids: Array[String] = engine.get_active_engine_ids()
-	if engine_ids.is_empty():
+	var has_temp_buff: bool = engine.next_attack_double or engine.fire_double_this_turn or engine.player_flat_dr > 0
+	if engine_ids.is_empty() and not has_temp_buff:
 		var none_lbl := Label.new()
-		none_lbl.text = "无（打出属性专属能力/过牌卡激活）"
+		none_lbl.text = "无（打出属性引擎卡或临时增益卡激活）"
 		none_lbl.add_theme_font_size_override("font_size", 11)
 		none_lbl.add_theme_color_override("font_color", Color(0.50, 0.55, 0.64))
 		_player_engines_box.add_child(none_lbl)
 		return
+
+	# 本回合临时增益标签（蓄力倍击 / 炽焰增幅 / 树皮护佑）
+	if engine.next_attack_double:
+		var buff_pill := _make_panel(Color(0.45, 0.34, 0.08), Color(1.0, 0.86, 0.28), 1, 5)
+		var b_lbl := Label.new()
+		b_lbl.text = "⚡下次攻×2"
+		b_lbl.add_theme_font_size_override("font_size", 11)
+		b_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.72))
+		buff_pill.add_child(b_lbl)
+		_player_engines_box.add_child(buff_pill)
+
+	if engine.fire_double_this_turn:
+		var fire_pill := _make_panel(Color(0.48, 0.16, 0.10), Color(1.0, 0.48, 0.22), 1, 5)
+		var f_lbl := Label.new()
+		f_lbl.text = "🔥火/燃×2"
+		f_lbl.add_theme_font_size_override("font_size", 11)
+		f_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.76))
+		fire_pill.add_child(f_lbl)
+		_player_engines_box.add_child(fire_pill)
+
+	if engine.player_flat_dr > 0:
+		var dr_pill := _make_panel(Color(0.12, 0.36, 0.20), Color(0.38, 0.92, 0.56), 1, 5)
+		var d_lbl := Label.new()
+		d_lbl.text = "🌿受击-%d" % engine.player_flat_dr
+		d_lbl.add_theme_font_size_override("font_size", 11)
+		d_lbl.add_theme_color_override("font_color", Color(0.86, 1.0, 0.90))
+		dr_pill.add_child(d_lbl)
+		_player_engines_box.add_child(dr_pill)
 
 	for eid: String in engine_ids:
 		var col: Color = _engine_badge_color(eid)
@@ -837,18 +867,24 @@ func _create_enemy_card(enemy: CombatUnit, idx: int) -> Control:
 	var intent: Dictionary = enemy.current_intent
 	var intent_type: int = int(intent.get("type", GameEnums.EnemyIntentType.ATTACK))
 	var intent_bg := Color(0.42, 0.14, 0.16)
+	var intent_border := Color(0.86, 0.86, 0.92, 0.6)
+	var intent_prefix: String = ""
 	if intent_type == GameEnums.EnemyIntentType.DEFEND:
 		intent_bg = Color(0.14, 0.30, 0.44)
 	elif intent_type == GameEnums.EnemyIntentType.BUFF:
 		intent_bg = Color(0.36, 0.28, 0.12)
 	elif intent_type == GameEnums.EnemyIntentType.DEBUFF:
 		intent_bg = Color(0.36, 0.14, 0.42)
+	elif intent_type == GameEnums.EnemyIntentType.SUMMON:
+		intent_bg = Color(0.44, 0.30, 0.08)
+		intent_border = Color(1.0, 0.84, 0.32)
+		intent_prefix = "👑 "
 
-	var intent_panel := _make_panel(intent_bg, Color(0.86, 0.86, 0.92, 0.6), 1, 6)
+	var intent_panel := _make_panel(intent_bg, intent_border, 1, 6)
 	vbox.add_child(intent_panel)
 
 	var intent_lbl := Label.new()
-	intent_lbl.text = "意图：%s" % engine.get_effective_intent_text(enemy)
+	intent_lbl.text = "%s意图：%s" % [intent_prefix, engine.get_effective_intent_text(enemy)]
 	intent_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	intent_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intent_lbl.add_theme_font_size_override("font_size", 12)
@@ -1020,8 +1056,12 @@ func _create_card_widget(
 	name_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56) if card.is_engine_card else (Color(0.98, 0.98, 1.0) if playable else Color(0.65, 0.68, 0.74)))
 	vbox.add_child(name_lbl)
 
-	# v2.0 特性徽章行（专属引擎 / 多段连击 / 属性计数 / 沉默提示）
+	# v3.0 特性徽章行（唯一 / 先机 / 专属引擎 / 多段连击 / 属性计数 / 特殊增益 / 沉默提示）
 	var tags: Array[String] = []
+	if card.is_unique:
+		tags.append("[唯一]")
+	if card.is_opener:
+		tags.append("[先机]")
 	if card.is_engine_card:
 		tags.append("[专属引擎]")
 	if card.hit_count > 1:
@@ -1029,7 +1069,17 @@ func _create_card_widget(
 	if card.element_gauge_add > 0 and (card.element == GameEnums.Element.WATER or card.element == GameEnums.Element.FIRE):
 		tags.append("+%d%s计数" % [card.element_gauge_add, GameEnums.element_name(card.element)])
 	if card.poison_scale_per_stack > 0:
-		tags.append("毒×%d核爆" % card.poison_scale_per_stack)
+		tags.append("毒×%d" % card.poison_scale_per_stack)
+	if card.burn_scale_damage > 0 or card.burn_scale_block > 0:
+		tags.append("燃伤+燃甲")
+	if card.double_burn_and_fire_turn:
+		tags.append("火/燃×2")
+	if card.double_next_attack:
+		tags.append("下次攻×2")
+	if card.flat_damage_reduction_turn > 0:
+		tags.append("受击-%d" % card.flat_damage_reduction_turn)
+	if card.refund_on_bleed:
+		tags.append("流血退费")
 	if card.is_basic_attack:
 		tags.append("基础攻击")
 
@@ -1102,6 +1152,8 @@ func _populate_status_tags(container: HFlowContainer, unit: CombatUnit) -> void:
 		var lbl := Label.new()
 		if status_id == GameEnums.Status.POISON:
 			lbl.text = "☠ 中毒 %d (-%d%%)" % [stacks, unit.get_poison_reduction_percent()]
+		elif status_id == GameEnums.Status.VULNERABLE:
+			lbl.text = "🎯 易伤 %d (+25%%)" % stacks
 		else:
 			lbl.text = "%s %d" % [GameEnums.status_name(status_id), stacks]
 		lbl.add_theme_font_size_override("font_size", 11)
@@ -1131,6 +1183,8 @@ func _status_color(status_id: int) -> Color:
 			return Color(1.0, 0.46, 0.22)
 		GameEnums.Status.BLEED:
 			return Color(0.96, 0.26, 0.32)
+		GameEnums.Status.VULNERABLE:
+			return Color(1.0, 0.42, 0.62)
 		_:
 			return Color(0.65, 0.70, 0.80)
 

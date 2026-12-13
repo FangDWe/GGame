@@ -153,6 +153,10 @@ func _play_next() -> void:
 			_play_burn_tick(_current_evt)
 		"corruption_spawn":
 			_play_corruption_spawn(_current_evt)
+		"enemy_summon":
+			_play_enemy_summon(_current_evt)
+		"buff_self":
+			_play_buff_self(_current_evt)
 		"ultimate_cast":
 			_play_ultimate_cast(_current_evt)
 		_:
@@ -409,6 +413,7 @@ func _play_status(evt: Dictionary) -> void:
 	var col: Color = _status_color(status)
 	var txt: String = custom_text
 	var is_freeze_skip: bool = (status == GameEnums.Status.FREEZE and (action == "skip" or txt.contains("跳过")))
+	var is_vulnerable: bool = (status == GameEnums.Status.VULNERABLE)
 	if txt.is_empty():
 		match status:
 			GameEnums.Status.POISON:
@@ -423,15 +428,23 @@ func _play_status(evt: Dictionary) -> void:
 				txt = "🔇 沉默" if stacks <= 1 else "🔇 沉默 +%d" % stacks
 			GameEnums.Status.HALLUCINATION:
 				txt = "🌀 幻觉" if stacks <= 1 else "🌀 幻觉 +%d" % stacks
+			GameEnums.Status.VULNERABLE:
+				txt = "🎯 易伤 +%d（受伤+25%%）" % stacks
 			_:
 				txt = "%s +%d" % [GameEnums.status_name(status), stacks]
 
-	_spawn_ring(pos, col, 14.0, 60.0 if is_freeze_skip else 48.0, 4.0, 0.28, 6 if is_freeze_skip else 0)
-	_flash_target_area(ctrl, pos, Color(col.r, col.g, col.b, 0.36), 0.18)
+	var ring_radius: float = 60.0 if (is_freeze_skip or is_vulnerable) else 48.0
+	var ring_rays: int = 6 if (is_freeze_skip or is_vulnerable) else 0
+	_spawn_ring(pos, col, 14.0, ring_radius, 4.0, 0.28, ring_rays)
+	_flash_target_area(ctrl, pos, Color(col.r, col.g, col.b, 0.42 if is_vulnerable else 0.36), 0.20 if is_vulnerable else 0.18)
 	if is_freeze_skip:
 		_shake_control(ctrl, 6.0, 0.18)
 		_spawn_floating_pill(txt, pos + Vector2(0.0, -34.0), col, Color(0.95, 0.99, 1.0), 19, 0.72, Vector2(0.0, -34.0))
 		_schedule_step_finish(0.28)
+	elif is_vulnerable:
+		_shake_control(ctrl, 5.0, 0.16)
+		_spawn_floating_pill(txt, pos + Vector2(0.0, -40.0), col, Color(1.0, 0.94, 0.88), 18, 0.74, Vector2(0.0, -38.0))
+		_schedule_step_finish(0.24)
 	else:
 		_spawn_floating_pill(txt, pos + Vector2(0.0, -36.0), col, Color(0.98, 0.99, 1.0), 16, 0.62, Vector2(0.0, -34.0))
 		_schedule_step_finish(0.22)
@@ -525,6 +538,8 @@ func _play_enemy_action_start(evt: Dictionary) -> void:
 			accent = Color(0.98, 0.78, 0.24)
 		GameEnums.EnemyIntentType.DEBUFF:
 			accent = Color(0.84, 0.42, 0.96)
+		GameEnums.EnemyIntentType.SUMMON:
+			accent = Color(0.96, 0.74, 0.22)
 		_:
 			accent = Color(1.0, 0.40, 0.30)
 
@@ -581,6 +596,67 @@ func _play_corruption_spawn(evt: Dictionary) -> void:
 	_spawn_center_banner(custom_text, purple, Color(0.98, 0.88, 1.0), 0.96)
 
 	_schedule_step_finish(0.40)
+
+
+func _play_enemy_summon(evt: Dictionary) -> void:
+	var enemy_idx: int = _dict_int(evt, ["enemy_idx", "target_idx", "spawn_idx"], 1)
+	var summoner_idx: int = _dict_int(evt, ["summoner_idx", "from_idx", "source_idx"], 0)
+	var enemy_name: String = _dict_str(evt, ["enemy_name", "name"], "深渊爪牙")
+	var raw_text: String = _dict_str(evt, ["text", "label"], "")
+
+	var banner_text: String = raw_text
+	if banner_text.is_empty():
+		banner_text = "👑 Boss 召唤：%s！" % enemy_name
+	elif not banner_text.contains("👑"):
+		banner_text = "👑 %s" % banner_text
+
+	var start_pos: Vector2 = _get_enemy_center(summoner_idx)
+	var end_pos: Vector2 = _get_enemy_center(enemy_idx)
+	if start_pos.distance_to(end_pos) < 16.0:
+		end_pos = start_pos + Vector2(140.0, 0.0)
+
+	var gold_col := Color(0.96, 0.74, 0.22)
+	var dark_gold := Color(0.74, 0.42, 0.12)
+	var beam_dur: float = 0.22
+
+	# 召唤者起手法阵 + 暗金召唤光束飞向新随从位置
+	_spawn_ring(start_pos, gold_col, 12.0, 68.0, 4.5, 0.28, 8)
+	_spawn_beam(start_pos, end_pos, gold_col, dark_gold, 0.34)
+	_spawn_projectile_orb(start_pos, end_pos, gold_col, 16.0, beam_dur, -34.0)
+	_spawn_screen_flash(Color(0.82, 0.58, 0.12, 0.20), 0.34)
+	_spawn_center_banner(banner_text, gold_col, Color(1.0, 0.96, 0.80), 0.96)
+
+	_schedule_step_finish(0.38, beam_dur, func() -> void:
+		var spawned_ctrl: Control = _get_enemy_control(enemy_idx)
+		_spawn_ring(end_pos, gold_col, 18.0, 134.0, 6.5, 0.44, 12)
+		_spawn_ring(end_pos, dark_gold, 10.0, 88.0, 4.5, 0.34, 8)
+		_flash_target_area(spawned_ctrl, end_pos, Color(0.96, 0.74, 0.22, 0.52), 0.26)
+		_shake_control(spawned_ctrl, 6.0, 0.18)
+	)
+
+
+func _play_buff_self(evt: Dictionary) -> void:
+	var buff_id: String = _dict_str(evt, ["buff_id", "id", "card_id"], "")
+	var element: int = _parse_element(evt.get("element", _infer_buff_element(buff_id)))
+	var title: String = _dict_str(evt, ["title"], "")
+	var text: String = _dict_str(evt, ["text", "label", "detail", "summary", "message"], "")
+	var value: int = _dict_int(evt, ["value", "amount", "stacks"], 0)
+	if text.is_empty():
+		text = _default_buff_text(buff_id, value)
+	elif not title.is_empty() and not text.begins_with(title):
+		text = "%s：%s" % [title, text]
+
+	var col: Color = _infer_buff_color(buff_id, element)
+	var player_pos: Vector2 = _get_player_center()
+	var player_ctrl: Control = _get_player_control()
+
+	# 玩家周身双层强化光环 + 柔和光闪 + 醒目中文浮标
+	_spawn_ring(player_pos, col, 20.0, 96.0, 5.0, 0.38, 10)
+	_spawn_ring(player_pos, Color(1.0, 0.96, 0.84), 12.0, 62.0, 3.0, 0.26, 6)
+	_flash_target_area(player_ctrl, player_pos, Color(col.r, col.g, col.b, 0.38), 0.24)
+	_spawn_floating_pill(text, player_pos + Vector2(0.0, -56.0), col, Color(1.0, 0.98, 0.90), 18, 0.84, Vector2(0.0, -34.0))
+
+	_schedule_step_finish(0.28)
 
 
 func _play_ultimate_cast(evt: Dictionary) -> void:
@@ -1222,6 +1298,8 @@ func _parse_status(val: Variant) -> int:
 				return GameEnums.Status.BURN
 			"BLEED", "流血":
 				return GameEnums.Status.BLEED
+			"VULNERABLE", "易伤":
+				return GameEnums.Status.VULNERABLE
 	return GameEnums.Status.POISON
 
 
@@ -1239,6 +1317,8 @@ func _status_color(status: int) -> Color:
 			return Color(0.76, 0.56, 0.98)
 		GameEnums.Status.HALLUCINATION:
 			return Color(0.95, 0.42, 0.86)
+		GameEnums.Status.VULNERABLE:
+			return Color(1.0, 0.36, 0.56)
 		_:
 			return Color(0.78, 0.82, 0.90)
 
@@ -1276,6 +1356,68 @@ func _default_engine_text(engine_id: String) -> String:
 			return "🩸 物理收割引擎生效！"
 		_:
 			return "✦ 属性策略引擎生效！"
+
+
+func _infer_buff_element(buff_id: String) -> int:
+	var low: String = buff_id.to_lower()
+	if low.contains("fire") or low.contains("blaze") or low.contains("burn"):
+		return GameEnums.Element.FIRE
+	if low.contains("wood") or low.contains("bark") or low.contains("flat_dr"):
+		return GameEnums.Element.WOOD
+	if low.contains("water") or low.contains("frost") or low.contains("ice"):
+		return GameEnums.Element.WATER
+	if low.contains("phys") or low.contains("bleed"):
+		return GameEnums.Element.PHYSICAL
+	return GameEnums.Element.NONE
+
+
+func _infer_buff_color(buff_id: String, element: int) -> Color:
+	var low: String = buff_id.to_lower()
+	if low.contains("double_next") or low.contains("energy"):
+		return Color(1.0, 0.86, 0.24)
+	if element != GameEnums.Element.NONE:
+		return GameEnums.element_color(element)
+	return Color(1.0, 0.84, 0.28)
+
+
+func _default_buff_text(buff_id: String, value: int) -> String:
+	var low: String = buff_id.to_lower()
+	if low.contains("double_next"):
+		return "⚡ 下次攻击伤害×2！"
+	if low.contains("blaze") or low.contains("fire_double"):
+		return "🔥 本回合火/燃翻倍！"
+	if low.contains("bark") or low.contains("flat_dr"):
+		var dr: int = value if value > 0 else 2
+		return "🌿 本回合受击 -%d" % dr
+	if low.contains("energy"):
+		return "⚡ 能量 +%d" % (value if value > 0 else 2)
+	return "✨ 自身强化生效！"
+
+
+func _spawn_beam(
+	start_pos: Vector2,
+	end_pos: Vector2,
+	core_col: Color,
+	outer_col: Color,
+	duration_sec: float
+) -> void:
+	var beam := _VfxBeam.new()
+	beam.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	beam.start_pos = start_pos
+	beam.end_pos = end_pos
+	beam.core_color = core_col
+	beam.outer_color = outer_col
+	_register_node(beam)
+
+	var beam_id: int = beam.get_instance_id()
+	var d: float = _dur(duration_sec)
+	var tw: Tween = create_tween()
+	_track_aux_tween(tw)
+	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(beam, "progress", 1.0, d)
+	tw.tween_callback(func() -> void:
+		_free_transient_by_id(beam_id)
+	)
 
 
 # ==============================================================================
@@ -1340,3 +1482,31 @@ class _VfxRing extends Control:
 				var p0: Vector2 = c + Vector2(cos(ang), sin(ang)) * (cur_r * 0.68)
 				var p1: Vector2 = c + Vector2(cos(ang), sin(ang)) * (cur_r * 1.18)
 				draw_line(p0, p1, ray_col, maxf(1.5, cur_w * 0.65), true)
+
+
+class _VfxBeam extends Control:
+	var start_pos: Vector2 = Vector2.ZERO
+	var end_pos: Vector2 = Vector2.ZERO
+	var core_color: Color = Color(0.96, 0.74, 0.22)
+	var outer_color: Color = Color(0.74, 0.42, 0.12)
+	var progress: float = 0.0:
+		set(value):
+			progress = clampf(value, 0.0, 1.0)
+			queue_redraw()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var head_t: float = minf(1.0, progress * 1.65)
+		var tail_t: float = maxf(0.0, (progress - 0.35) / 0.65)
+		if head_t <= tail_t:
+			return
+		var alpha: float = clampf(1.0 - maxf(0.0, (progress - 0.55) / 0.45), 0.0, 1.0)
+		var p_tail: Vector2 = start_pos.lerp(end_pos, tail_t)
+		var p_head: Vector2 = start_pos.lerp(end_pos, head_t)
+		draw_line(p_tail, p_head, Color(outer_color.r, outer_color.g, outer_color.b, alpha * 0.38), 20.0, true)
+		draw_line(p_tail, p_head, Color(core_color.r, core_color.g, core_color.b, alpha * 0.85), 9.0, true)
+		draw_line(p_tail, p_head, Color(1.0, 0.98, 0.86, alpha * 0.95), 3.5, true)
+		draw_circle(p_head, 12.0 * alpha, Color(core_color.r, core_color.g, core_color.b, alpha * 0.65))
+		draw_circle(p_head, 5.5 * alpha, Color(1.0, 0.99, 0.92, alpha))
