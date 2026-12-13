@@ -1,0 +1,158 @@
+class_name GameMain
+extends Control
+
+var run_state: RunState = null
+var mesh_map: MeshMap = null
+var combat_engine: CombatEngine = null
+
+var map_view: MapView = null
+var combat_view: CombatView = null
+var overlay_view: NodeOverlayView = null
+
+var _current_battle_kind: String = ""
+var _battle_finished_handled: bool = false
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ensure_views()
+	start_new_run()
+
+
+func _ensure_views() -> void:
+	map_view = get_node_or_null("MapView") as MapView
+	if map_view == null:
+		map_view = MapView.new()
+		map_view.name = "MapView"
+		add_child(map_view)
+
+	combat_view = get_node_or_null("CombatView") as CombatView
+	if combat_view == null:
+		combat_view = CombatView.new()
+		combat_view.name = "CombatView"
+		add_child(combat_view)
+
+	overlay_view = get_node_or_null("NodeOverlayView") as NodeOverlayView
+	if overlay_view == null:
+		overlay_view = NodeOverlayView.new()
+		overlay_view.name = "NodeOverlayView"
+		add_child(overlay_view)
+
+	if not map_view.node_selected.is_connected(_on_map_node_selected):
+		map_view.node_selected.connect(_on_map_node_selected)
+	if not map_view.boss_challenge_requested.is_connected(_on_boss_challenge_requested):
+		map_view.boss_challenge_requested.connect(_on_boss_challenge_requested)
+	if not overlay_view.overlay_closed.is_connected(_on_overlay_closed):
+		overlay_view.overlay_closed.connect(_on_overlay_closed)
+	if not overlay_view.restart_requested.is_connected(start_new_run):
+		overlay_view.restart_requested.connect(start_new_run)
+
+
+func start_new_run() -> void:
+	run_state = RunState.new()
+	run_state.deck = ContentDB.create_starter_deck()
+	mesh_map = MeshMap.new(run_state.boss_unlock_threshold)
+	_current_battle_kind = ""
+	_battle_finished_handled = false
+
+	map_view.setup(mesh_map, run_state)
+	map_view.visible = true
+	combat_view.visible = false
+	overlay_view.visible = false
+	map_view.refresh()
+
+
+func _on_map_node_selected(node_id: int) -> void:
+	if mesh_map == null or run_state == null:
+		return
+	if not mesh_map.move_to(node_id):
+		return
+
+	# 同步地图探索进度到 RunState
+	run_state.current_node_id = mesh_map.current_node_id
+	run_state.visited_node_ids = mesh_map.visited_node_ids.duplicate()
+
+	var node_data: Dictionary = mesh_map.get_node_data(node_id)
+	var ntype: int = int(node_data.get("node_type", GameEnums.NodeType.COMBAT))
+
+	match ntype:
+		GameEnums.NodeType.COMBAT:
+			var encounter: Dictionary = ContentDB.create_normal_encounter(mesh_map.visited_node_ids.size())
+			_start_combat(encounter, "NORMAL")
+		GameEnums.NodeType.ELITE_WEAKEN:
+			var encounter: Dictionary = ContentDB.create_elite_weaken_encounter()
+			_start_combat(encounter, "ELITE_WEAKEN")
+		GameEnums.NodeType.REST:
+			map_view.refresh()
+			overlay_view.show_rest(run_state)
+		GameEnums.NodeType.SHOP:
+			map_view.refresh()
+			overlay_view.show_shop(run_state)
+		GameEnums.NodeType.TREASURE:
+			map_view.refresh()
+			overlay_view.show_treasure(run_state)
+		_:
+			map_view.refresh()
+
+
+func _on_boss_challenge_requested() -> void:
+	if mesh_map == null or run_state == null:
+		return
+	if not mesh_map.can_challenge_boss():
+		return
+	var encounter: Dictionary = ContentDB.create_boss_encounter(run_state.boss_weakened_count)
+	_start_combat(encounter, "BOSS")
+
+
+func _start_combat(encounter: Dictionary, battle_kind: String) -> void:
+	if combat_engine != null and combat_engine.battle_ended.is_connected(_on_battle_ended):
+		combat_engine.battle_ended.disconnect(_on_battle_ended)
+
+	combat_engine = CombatEngine.new()
+	_current_battle_kind = battle_kind
+	_battle_finished_handled = false
+	combat_engine.battle_ended.connect(_on_battle_ended)
+
+	var weaken_summary: String = str(encounter.get("weaken_summary", ""))
+	combat_view.bind_engine(combat_engine, weaken_summary)
+	combat_engine.start_battle(run_state, encounter)
+
+	map_view.visible = false
+	overlay_view.visible = false
+	combat_view.visible = true
+	combat_view.refresh()
+
+
+func _on_battle_ended(victory: bool) -> void:
+	if _battle_finished_handled:
+		return
+	_battle_finished_handled = true
+
+	if not victory:
+		run_state.player_hp = 0
+		overlay_view.show_run_result(false, run_state, mesh_map.visited_node_ids.size())
+		return
+
+	if _current_battle_kind == "BOSS":
+		run_state.boss_defeated = true
+		overlay_view.show_run_result(true, run_state, mesh_map.visited_node_ids.size())
+		return
+
+	if _current_battle_kind == "ELITE_WEAKEN":
+		run_state.boss_weakened_count += 1
+		var elite_gold: int = 45
+		run_state.gold += elite_gold
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3)
+		overlay_view.show_combat_reward(run_state, rewards, elite_gold, true)
+	else:
+		var normal_gold: int = 25
+		run_state.gold += normal_gold
+		var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3)
+		overlay_view.show_combat_reward(run_state, rewards, normal_gold, false)
+
+
+func _on_overlay_closed() -> void:
+	combat_view.visible = false
+	overlay_view.visible = false
+	map_view.visible = true
+	map_view.refresh()
