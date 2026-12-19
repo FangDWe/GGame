@@ -1,0 +1,92 @@
+{
+  "textures": [
+    {
+      "image": "spritesheet_1.png",
+      "size": {
+        "w": 1344,
+        "h": 896
+      },
+      "sprites": [
+        {
+          "filename": "frame_001.png",
+          "region": {
+            "x": 0,
+            "y": 0,
+            "w": 448,
+            "h": 448
+          },
+          "margin": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "filename": "frame_002.png",
+          "region": {
+            "x": 448,
+            "y": 0,
+            "w": 448,
+            "h": 448
+          },
+          "margin": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "filename": "frame_003.png",
+          "region": {
+            "x": 896,
+            "y": 0,
+            "w": 448,
+            "h": 448
+          },
+          "margin": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "filename": "frame_004.png",
+          "region": {
+            "x": 0,
+            "y": 448,
+            "w": 448,
+            "h": 448
+          },
+          "margin": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "filename": "frame_005.png",
+          "region": {
+            "x": 448,
+            "y": 448,
+            "w": 448,
+            "h": 448
+          },
+          "margin": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          }
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "app": "FrameEdit Studio",
+    "version": "1.0"
+  }
+}

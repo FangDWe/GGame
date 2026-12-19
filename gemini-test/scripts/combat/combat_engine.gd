@@ -41,7 +41,7 @@ var turn_number: int = 0
 var phase: String = "PLAYER_TURN"
 var combat_log: Array[String] = []
 
-# v2.0/v3.0 属性引擎激活状态、临时回合增益与结构化动画事件流
+# 常驻协议激活状态、临时回合增益与结构化动画事件流
 var active_engines: Dictionary = {}
 var physical_bleed_counter: int = 0
 var recent_events: Array[Dictionary] = []
@@ -72,7 +72,7 @@ func start_battle(run_state: RunState, encounter: Dictionary) -> void:
 
 	var p_hp: int = run_state.player_hp if run_state != null else 60
 	var p_max_hp: int = run_state.player_max_hp if run_state != null else 60
-	player = CombatUnit.create_player("行者", p_hp, p_max_hp)
+	player = CombatUnit.create_player("第 37 号 / K-00", p_hp, p_max_hp)
 
 	enemies = []
 	var raw_enemies: Array = encounter.get("enemies", [])
@@ -97,16 +97,16 @@ func start_battle(run_state: RunState, encounter: Dictionary) -> void:
 	ult_max = 5
 	ult_charge = 0
 	battle_event = int(encounter.get("event", GameEnums.BattleEvent.NONE))
-	encounter_title = str(encounter.get("title", "战斗"))
+	encounter_title = str(encounter.get("title", "舱室遭遇"))
 	turn_number = 0
 	phase = "PLAYER_TURN"
 
-	_add_log("=== 战斗开始：%s ===" % encounter_title)
+	_add_log("=== 遭遇开始：%s ===" % encounter_title)
 	var weaken_summary: String = str(encounter.get("weaken_summary", ""))
 	if weaken_summary != "":
 		_add_log(weaken_summary)
 	if battle_event == GameEnums.BattleEvent.CORRUPTION:
-		_add_log("【腐化事件】非僵尸敌人阵亡后将立刻生成腐化僵尸继续战斗！")
+		_add_log("【备份重启】残骸将被失控网络接管，非机骸敌方被击毁后将重启为【暴走机骸】继续战斗！")
 
 	_start_player_turn(false)
 	_apply_battle_start_relics()
@@ -115,8 +115,8 @@ func start_battle(run_state: RunState, encounter: Dictionary) -> void:
 
 
 func _build_initial_draw_pile(active_deck: Array[CardData]) -> void:
-	# 【先机】洗牌算法：由于 _draw_cards 使用 pop_back() 从数组尾部抽牌，
-	# 抽牌堆尾部前 10 张即开局最先被抽到的 10 张牌。
+	# 【优先加载】洗牌算法：由于 _draw_cards 使用 pop_back() 从数组尾部抽牌，
+	# 抽牌堆尾部前 10 张即开局最先读入的 10 条指令。
 	var openers: Array[CardData] = []
 	var others: Array[CardData] = []
 	for card: CardData in active_deck:
@@ -144,14 +144,11 @@ func _build_initial_draw_pile(active_deck: Array[CardData]) -> void:
 			front_window.append(others[i])
 		front_window.shuffle()
 
-		# 非前 10 张的其余牌放在抽牌堆底部（靠前索引，最后才被 pop_back 抽到）
 		for j: int in range(fill_count, others.size()):
 			draw_pile.append(others[j])
-		# 前 10 张随机混合窗口放在抽牌堆顶部（靠后索引，最先被 pop_back 抽到）
 		for fc: CardData in front_window:
 			draw_pile.append(fc)
 	else:
-		# 先机牌总数超过 10 张时，全部排在抽牌堆最前方（数组尾部）
 		for o: CardData in others:
 			draw_pile.append(o)
 		for op: CardData in openers:
@@ -221,8 +218,8 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 
 	var elem_label: String = ""
 	if card.element != GameEnums.Element.NONE:
-		elem_label = "[%s]" % GameEnums.element_name(card.element)
-	_add_log("玩家打出 %s【%s】（消耗 %d 能量）" % [elem_label, card.card_name, card.cost])
+		elem_label = "[%s]" % GameEnums.element_short_name(card.element)
+	_add_log("执行指令 %s【%s】（消耗 %d 能量）" % [elem_label, card.card_name, card.cost])
 
 	var card_target_idx: int = resolved_target_idx
 	if card.target_all and has_enemy_effect:
@@ -236,32 +233,32 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 		"to_player": card_to_player,
 	})
 
-	# 0. 属性专属过牌/能力引擎卡激活
+	# 0. 属性专属常驻协议激活
 	if card.is_engine_card and card.engine_id != "":
 		active_engines[card.engine_id] = true
 		var eng_name: String = GameEnums.engine_name(card.engine_id)
-		_add_log("激活专属引擎【%s】（%s）！" % [card.card_name, eng_name])
+		_add_log("载入常驻协议【%s】（%s）！" % [card.card_name, eng_name])
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": card.engine_id,
 			"element": card.element,
 			"title": eng_name,
-			"text": "激活【%s】！" % card.card_name,
+			"text": "载入【%s】！" % card.card_name,
 		})
 
-	# 0.5 v3.0 玩家本回合临时增益卡（炽焰增幅 / 树皮护佑 / 蓄力倍击）
+	# 0.5 临时回合增益指令（过载倍频 / 缓冲隔离层 / 功率倍增）
 	if card.double_burn_and_fire_turn:
 		fire_double_this_turn = true
-		_add_log("【炽焰增幅】本回合施加燃烧层数与火计数翻倍！")
+		_add_log("【过载倍频】本回合施加熔毁过热层数与过载计数翻倍！")
 		_emit_action_event({
 			"type": "buff_self",
 			"buff_id": "fire_double",
 			"element": GameEnums.Element.FIRE,
-			"text": "🔥 本回合火/燃翻倍！",
+			"text": "🔥 本回合过载/熔毁×2！",
 		})
 	if card.flat_damage_reduction_turn > 0:
 		player_flat_dr += card.flat_damage_reduction_turn
-		_add_log("【树皮护佑】本回合每次受敌伤害额外 -%d（当前累计 -%d）！" % [
+		_add_log("【缓冲隔离层】本回合每次受敌伤害额外 -%d（当前累计 -%d）！" % [
 			card.flat_damage_reduction_turn,
 			player_flat_dr,
 		])
@@ -273,7 +270,7 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 		})
 	if card.double_next_attack:
 		next_attack_double = true
-		_add_log("【蓄力倍击】本回合下一次攻击伤害翻倍！")
+		_add_log("【功率倍增】本回合下一次攻击伤害翻倍！")
 		_emit_action_event({
 			"type": "buff_self",
 			"buff_id": "double_attack",
@@ -281,21 +278,21 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 			"text": "⚡ 下次攻击伤害×2！",
 		})
 
-	# 1. 获得护甲（受中毒影响）
+	# 1. 获得护盾（受认知错乱影响）
 	if card.block > 0:
 		_grant_player_block(card.block, false)
 
 	# 2. 获得能量
 	if card.energy_gain > 0:
 		energy += card.energy_gain
-		_add_log("玩家获得 %d 点能量（当前能量 %d）" % [card.energy_gain, energy])
+		_add_log("回复 %d 点能量（当前能量 %d）" % [card.energy_gain, energy])
 
 	# 3. 对自身施加状态
 	var applied_any_status: bool = false
 	if card.apply_status >= 0 and card.status_stacks > 0 and card.apply_to_self:
 		player.add_status(card.apply_status, card.status_stacks)
 		applied_any_status = true
-		_add_log("玩家获得 %d 层【%s】" % [card.status_stacks, GameEnums.status_name(card.apply_status)])
+		_add_log("我方获得 %d 层【%s】" % [card.status_stacks, GameEnums.status_name(card.apply_status)])
 		_emit_action_event({
 			"type": "status",
 			"status": card.apply_status,
@@ -305,7 +302,7 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 			"action": "apply",
 		})
 
-	# 4. 伤害、水/火计数与对敌方状态结算（消费蓄力倍击标记）
+	# 4. 伤害、休眠/过载计数与对敌方状态结算（消费功率倍增标记）
 	var is_elemental_attack: bool = (card.element != GameEnums.Element.NONE and (card.damage > 0 or card.element_gauge_add > 0))
 	var use_double_attack: bool = (card.damage > 0 and next_attack_double)
 	if use_double_attack:
@@ -328,7 +325,7 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 			var alive_indices: Array[int] = _get_alive_enemy_indices()
 			if alive_indices.size() > 1:
 				actual_target_idx = alive_indices[randi() % alive_indices.size()]
-				_add_log("【幻觉】玩家视线恍惚，攻击随机锁定了 %s！" % enemies[actual_target_idx].unit_name)
+				_add_log("【信号幻觉】传感器受扰，攻击随机锁定了 %s！" % enemies[actual_target_idx].unit_name)
 			elif alive_indices.size() == 1:
 				if randf() < 0.5:
 					hallucination_deflected = true
@@ -337,7 +334,7 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 					var self_res: Dictionary = player.take_damage_detailed(self_dmg)
 					var self_lost: int = int(self_res.get("hp_lost", 0))
 					var self_blk: int = int(self_res.get("blocked", 0))
-					_add_log("【幻觉】玩家攻击偏斜打空，反伤自身 %d 点伤害（扣血 %d）！" % [self_dmg, self_lost])
+					_add_log("【信号幻觉】攻击偏斜打空，反伤自身 %d 点伤害（扣血 %d）！" % [self_dmg, self_lost])
 					_emit_action_event({
 						"type": "damage",
 						"target_idx": -1,
@@ -350,27 +347,27 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 						"is_big_hit": false,
 					})
 				else:
-					_add_log("【幻觉】玩家强行稳住视线，攻击仍命中 %s！" % enemies[actual_target_idx].unit_name)
+					_add_log("【信号幻觉】强行校准锁定，攻击仍命中 %s！" % enemies[actual_target_idx].unit_name)
 
 		if not hallucination_deflected:
 			var target_unit: CombatUnit = enemies[actual_target_idx]
 			if _resolve_card_effects_on_enemy(card, target_unit, use_double_attack):
 				applied_any_status = true
 
-	# 5. 职业大招充能（属性攻击/计数或施加异常 +1；元素共鸣核遗物每回合首张属性牌额外 +1）
+	# 5. 管理员紧急中断充能（协议攻击/计数或施加异常 +1；协议谐振器每回合首张属性指令额外 +1）
 	if is_elemental_attack or applied_any_status:
-		_add_ult_charge(1, "属性/异常联动")
+		_add_ult_charge(1, "协议/异常充能")
 	if _has_relic("element_core") and not _element_core_used_this_turn:
 		if card.element != GameEnums.Element.NONE:
 			_element_core_used_this_turn = true
-			_add_ult_charge(1, "遗物【元素共鸣核】")
+			_add_ult_charge(1, "模块【协议谐振器】")
 
-	# 6. 卡牌去向：能力引擎卡/消耗卡移出循环，其余入弃牌堆
+	# 6. 指令去向：常驻协议/单次消耗移出循环，其余入弃牌堆
 	if card.is_engine_card or card.card_type == GameEnums.CardType.POWER:
 		exhaust_pile.append(card)
 	elif card.exhaust:
 		exhaust_pile.append(card)
-		_add_log("【%s】已消耗移除本场战斗" % card.card_name)
+		_add_log("【%s】已单次消耗移出本场战斗" % card.card_name)
 	else:
 		discard_pile.append(card)
 
@@ -378,7 +375,7 @@ func play_card(hand_idx: int, target_enemy_idx: int = 0) -> bool:
 	if _check_battle_end():
 		return true
 
-	# 8. 卡牌自带抽牌
+	# 8. 指令自带抽牌
 	if card.draw_count > 0:
 		_draw_cards(card.draw_count)
 
@@ -415,6 +412,7 @@ func cast_ultimate(target_enemy_idx: int = 0) -> bool:
 		"target_idx": resolved_idx,
 		"out_of_turn": was_ult_window,
 		"element": GameEnums.Element.WATER,
+		"text": "⚡ 管理员紧急中断（Override）反制！" if was_ult_window else "⚡ 管理员紧急中断（Override）！",
 	})
 	_emit_action_event({
 		"type": "block",
@@ -441,9 +439,9 @@ func cast_ultimate(target_enemy_idx: int = 0) -> bool:
 		"is_big_hit": total_incoming >= 15,
 	})
 
-	var mode_tag: String = "（回合外反制！）" if was_ult_window else ""
-	var bleed_tag: String = "（流血 +%d）" % bleed_bonus if bleed_bonus > 0 else ""
-	_add_log("⚡ 释放职业大招【凛冬裁决】%s！获得 %d 点护甲，对 %s 造成 %d 点水属性伤害%s（扣血 %d）" % [
+	var mode_tag: String = "（回合外抢断！）" if was_ult_window else ""
+	var bleed_tag: String = "（外壳裂解 +%d）" % bleed_bonus if bleed_bonus > 0 else ""
+	_add_log("⚡ 触发【管理员紧急中断（Override）】%s！拉起隔离力场 +%d 护盾，对 %s 造成 %d 点休眠协议伤害%s（扣血 %d）" % [
 		mode_tag,
 		ULT_BLOCK_GAIN,
 		target.unit_name,
@@ -481,7 +479,7 @@ func end_player_turn() -> void:
 	if _has_alive_enemies() and ult_charge >= ult_max:
 		phase = "ENEMY_ULT_WINDOW"
 		var info_text: String = _build_ult_window_info()
-		_add_log("⚡ 回合外反制窗口开启！%s" % info_text)
+		_add_log("⚡ 管理员紧急中断（Override）反制窗口开启！%s" % info_text)
 		ult_window_changed.emit(true, info_text)
 		state_changed.emit()
 		return
@@ -498,7 +496,7 @@ func proceed_enemy_turn() -> void:
 
 	phase = "ENEMY_TURN"
 	_burn_block_earned_this_enemy_turn = 0
-	_add_log("--- 敌方回合开始（第 %d 回合）---" % turn_number)
+	_add_log("--- 敌方行动周期（第 %d 回合）---" % turn_number)
 
 	var player_had_bleed_before: bool = player.get_status(GameEnums.Status.BLEED) > 0
 	var acting_enemies: Array[CombatUnit] = enemies.duplicate()
@@ -515,7 +513,7 @@ func proceed_enemy_turn() -> void:
 		if enemy.get_status(GameEnums.Status.FREEZE) > 0:
 			enemy.dec_status(GameEnums.Status.FREEZE, 1)
 			enemy.was_frozen_this_cycle = true
-			_add_log("【冻结】%s 处于冻结状态，跳过本回合行动！（剩余冻结: %d）" % [
+			_add_log("【停机冻结】%s 处于停机状态，跳过本回合行动！（剩余停机冻结: %d）" % [
 				enemy.unit_name,
 				enemy.get_status(GameEnums.Status.FREEZE),
 			])
@@ -526,7 +524,7 @@ func proceed_enemy_turn() -> void:
 				"target_idx": enemy_idx,
 				"target_is_player": false,
 				"action": "skip",
-				"text": "❄ 冻结跳过!",
+				"text": "❄ 停机冻结跳过!",
 			})
 		else:
 			_execute_enemy_intent(enemy)
@@ -535,7 +533,7 @@ func proceed_enemy_turn() -> void:
 
 		enemy.advance_intent()
 
-		# 敌方回合末燃烧 DoT（受火能力 ×2 与火过牌 0.5 转甲影响）
+		# 敌方回合末熔毁过热 DoT（受过载协议 ×2 与过载过牌 0.5 废热转盾影响）
 		if enemy.is_alive() and enemy.get_status(GameEnums.Status.BURN) > 0:
 			var burn_stacks: int = enemy.get_status(GameEnums.Status.BURN)
 			var doubled: bool = has_engine("fire_power")
@@ -543,8 +541,8 @@ func proceed_enemy_turn() -> void:
 			var burn_lost: int = enemy.take_direct_damage(burn_dmg)
 			enemy.dec_status(GameEnums.Status.BURN, 1)
 
-			var mult_note: String = "（火能力 ×2）" if doubled else ""
-			_add_log("【燃烧】%s 受到 %d 点灼烧伤害%s（剩余燃烧: %d）" % [
+			var mult_note: String = "（过载协议 ×2）" if doubled else ""
+			_add_log("【熔毁过热】%s 受到 %d 点过热熔毁伤害%s（剩余熔毁过热: %d）" % [
 				enemy.unit_name,
 				burn_dmg,
 				mult_note,
@@ -563,15 +561,15 @@ func proceed_enemy_turn() -> void:
 					"type": "engine_trigger",
 					"engine_id": "fire_power",
 					"element": GameEnums.Element.FIRE,
-					"text": "🔥 火能力触发：燃烧伤害 ×2 (-%d)" % burn_dmg,
+					"text": "🔥 过载协议：熔毁伤害 ×2 (-%d)" % burn_dmg,
 				})
 
-			# 火过牌：敌人受到燃烧伤害时，玩家获得 burn_dmg * 0.5 护甲
+			# 过载过牌（废热回收回路）：敌方受熔毁过热伤害时，我方获得 burn_dmg * 0.5 护盾
 			if has_engine("fire_draw") and player.is_alive():
 				var gained_blk: int = maxi(1, int(floor(float(burn_dmg) * 0.5)))
 				player.block += gained_blk
 				_burn_block_earned_this_enemy_turn += gained_blk
-				_add_log("【火过牌】敌人受燃烧伤害 %d，玩家获得 %d 点护甲（当前护甲 %d）" % [
+				_add_log("【过载过牌】敌方受熔毁伤害 %d，废热回收获得 %d 点护盾（当前护盾 %d）" % [
 					burn_dmg,
 					gained_blk,
 					player.block,
@@ -586,7 +584,7 @@ func proceed_enemy_turn() -> void:
 					"type": "engine_trigger",
 					"engine_id": "fire_draw",
 					"element": GameEnums.Element.FIRE,
-					"text": "🔥 火过牌触发：燃烧转甲 +%d🛡" % gained_blk,
+					"text": "🔥 过载过牌：废热转盾 +%d🛡" % gained_blk,
 				})
 
 			if not enemy.is_alive():
@@ -594,7 +592,7 @@ func proceed_enemy_turn() -> void:
 			if _check_battle_end():
 				return
 
-		# 敌方回合末衰减常规状态（v2.0/v3.0 中毒每回合不衰减，易伤/沉默/幻觉各衰减 1 层）
+		# 敌方回合末衰减常规状态（认知错乱每回合不衰减，护甲破损/指令静默/信号幻觉各衰减 1 层）
 		if enemy.is_alive():
 			enemy.dec_status(GameEnums.Status.SILENCE, 1)
 			enemy.dec_status(GameEnums.Status.HALLUCINATION, 1)
@@ -623,27 +621,27 @@ func get_first_alive_enemy_index() -> int:
 
 func get_effective_intent_text(enemy: CombatUnit) -> String:
 	if enemy == null or not enemy.is_alive():
-		return "已阵亡"
+		return "已击毁"
 	if enemy.get_status(GameEnums.Status.FREEZE) > 0:
-		return "【冻结】下回合跳过"
+		return "【停机冻结】下回合跳过"
 	var intent: Dictionary = enemy.current_intent
 	if intent.is_empty():
 		return "待机"
 	var intent_type: int = int(intent.get("type", GameEnums.EnemyIntentType.ATTACK))
 	if enemy.get_status(GameEnums.Status.SILENCE) > 0 and intent_type != GameEnums.EnemyIntentType.ATTACK:
 		var silenced_dmg: int = _calc_enemy_attack_damage_against_player(enemy, SILENCED_ENEMY_ATTACK_DAMAGE)
-		return "【沉默】基础攻击 %d" % silenced_dmg
+		return "【指令静默】基础攻击 %d" % silenced_dmg
 	var label: String = str(intent.get("label", "行动"))
 	if intent_type == GameEnums.EnemyIntentType.SUMMON:
 		if get_alive_enemy_count() >= MAX_ALIVE_ENEMIES_FOR_SUMMON:
-			return "满员转护甲 +%d" % enemy.apply_poison_modifier(SUMMON_FULL_FALLBACK_BLOCK)
+			return "满员转护盾 +%d" % enemy.apply_poison_modifier(SUMMON_FULL_FALLBACK_BLOCK)
 		return "👑 " + label
 	var poison_stacks: int = enemy.get_status(GameEnums.Status.POISON)
 	if poison_stacks > 0:
 		var pct: int = enemy.get_poison_reduction_percent()
 		if intent_type == GameEnums.EnemyIntentType.ATTACK and has_engine("wood_power"):
-			return "%s（中毒-%d%%×木能-50%%）" % [label, pct]
-		return "%s（中毒-%d%%）" % [label, pct]
+			return "%s（错乱-%d%%×病毒-50%%）" % [label, pct]
+		return "%s（错乱-%d%%）" % [label, pct]
 	return label
 
 
@@ -651,12 +649,12 @@ func _start_player_turn(emit_update: bool) -> void:
 	turn_number += 1
 	phase = "PLAYER_TURN"
 
-	# 下回合开始清零树皮护佑等回合减伤与临时增幅
+	# 下回合开始清零缓冲隔离层等回合减伤与临时增幅
 	player_flat_dr = 0
 	fire_double_this_turn = false
 	next_attack_double = false
 
-	# 保留本轮敌方回合由【火过牌】燃烧转化的剩余护甲，其余上回合常规护甲清零
+	# 保留本轮敌方回合由【过载过牌】废热转化的剩余护盾，其余上回合常规护盾清零
 	var carry_block: int = mini(player.block, _burn_block_earned_this_enemy_turn)
 	player.clear_block()
 	player.block = carry_block
@@ -666,11 +664,11 @@ func _start_player_turn(emit_update: bool) -> void:
 	_element_core_used_this_turn = false
 	_snapshot_enemy_bleed_at_turn_start()
 
-	# 玩家回合开始被冻结（保留防死锁保护）
+	# 我方回合开始被停机冻结（保留防死锁保护）
 	if player.get_status(GameEnums.Status.FREEZE) > 0:
 		player.dec_status(GameEnums.Status.FREEZE, 1)
 		_reset_enemies_frozen_cycle_flag()
-		_add_log("【冻结】第 %d 回合：玩家被冻结，跳过本回合行动！（剩余冻结: %d）" % [
+		_add_log("【停机冻结】第 %d 回合：我方系统停机，跳过本回合行动！（剩余停机冻结: %d）" % [
 			turn_number,
 			player.get_status(GameEnums.Status.FREEZE),
 		])
@@ -681,7 +679,7 @@ func _start_player_turn(emit_update: bool) -> void:
 			"target_idx": -1,
 			"target_is_player": true,
 			"action": "skip",
-			"text": "❄ 玩家冻结跳过!",
+			"text": "❄ 我方停机跳过!",
 		})
 		_process_player_turn_end_statuses()
 		if _check_battle_end():
@@ -691,14 +689,14 @@ func _start_player_turn(emit_update: bool) -> void:
 		if _consecutive_frozen_skips <= MAX_CONSECUTIVE_FROZEN_SKIPS:
 			proceed_enemy_turn()
 			return
-		_add_log("玩家挣脱连续冻结限制，恢复行动！")
+		_add_log("系统强制重启解除连续停机限制，恢复行动！")
 
 	_consecutive_frozen_skips = 0
-	# 注意：回合开始不清空手牌，确保敌方回合【火过牌】抽到的手牌得以保留
-	_add_log("--- 第 %d 回合：玩家回合（能量 %d/%d，抽牌 %d）---" % [turn_number, energy, max_energy, turn_draw_count])
+	# 注意：回合开始不清空手牌，确保敌方回合【过载过牌】抽到的指令得以保留
+	_add_log("--- 第 %d 回合：我方指令周期（能量 %d/%d，抽牌 %d）---" % [turn_number, energy, max_energy, turn_draw_count])
 	_draw_cards(turn_draw_count)
 
-	# 水过牌：下回合开始时，场上每有 1 名当前仍冻结或本轮刚解除冻结的存活敌人，额外抽 2 张卡
+	# 休眠过牌（休眠同步缓存）：下回合开始时，场上每有 1 名当前仍停机或本轮刚解除停机的存活敌方，额外抽 2 张指令
 	if turn_number > 1 and has_engine("water_draw"):
 		var frozen_cnt: int = 0
 		for enemy: CombatUnit in enemies:
@@ -707,12 +705,12 @@ func _start_player_turn(emit_update: bool) -> void:
 		if frozen_cnt > 0:
 			var extra_draw: int = frozen_cnt * 2
 			_draw_cards(extra_draw)
-			_add_log("【水过牌】场上 %d 名冻结/刚解冻敌人，额外抽 %d 张卡！" % [frozen_cnt, extra_draw])
+			_add_log("【休眠过牌】场上 %d 名停机/刚重启敌方，额外抽 %d 张指令！" % [frozen_cnt, extra_draw])
 			_emit_action_event({
 				"type": "engine_trigger",
 				"engine_id": "water_draw",
 				"element": GameEnums.Element.WATER,
-				"text": "💧 水过牌触发：冻结计数抽 +%d 卡" % extra_draw,
+				"text": "💧 休眠过牌：停机计数抽 +%d 指令" % extra_draw,
 			})
 
 	_reset_enemies_frozen_cycle_flag()
@@ -731,7 +729,7 @@ func _apply_battle_start_relics() -> void:
 		return
 	if _has_relic("iron_shell"):
 		player.block += 6
-		_add_log("遗物【铁壳护符】触发：开局获得 6 点护甲")
+		_add_log("模块【应急力场壳】触发：开局获得 6 点护盾")
 		_emit_action_event({
 			"type": "block",
 			"target_idx": -1,
@@ -739,12 +737,12 @@ func _apply_battle_start_relics() -> void:
 			"amount": 6,
 		})
 	if _has_relic("serrated_edge"):
-		_add_log("遗物【锯齿刃】触发：全体敌人获得流血")
+		_add_log("模块【工业锯齿刃】触发：全体敌方施加外壳裂解")
 		for enemy: CombatUnit in enemies:
 			if enemy.is_alive():
 				_apply_bleed_to_enemy(enemy, 2)
 	if _has_relic("frost_lantern"):
-		_add_ult_charge(2, "遗物【霜魂提灯】")
+		_add_ult_charge(2, "模块【低温预充电容】")
 
 
 func _grant_player_block(base_block: int, ignore_poison: bool = false) -> int:
@@ -753,13 +751,13 @@ func _grant_player_block(base_block: int, ignore_poison: bool = false) -> int:
 	var blk: int = base_block if ignore_poison else player.apply_poison_modifier(base_block)
 	player.block += blk
 	if blk < base_block:
-		_add_log("玩家获得 %d 点护甲（中毒削弱 -%d%%，原 %d）" % [
+		_add_log("我方获得 %d 点护盾（认知错乱削弱 -%d%%，原 %d）" % [
 			blk,
 			player.get_poison_reduction_percent(),
 			base_block,
 		])
 	else:
-		_add_log("玩家获得 %d 点护甲（当前护甲 %d）" % [blk, player.block])
+		_add_log("我方获得 %d 点护盾（当前护盾 %d）" % [blk, player.block])
 	if blk > 0:
 		_emit_action_event({
 			"type": "block",
@@ -779,12 +777,12 @@ func _resolve_card_effects_on_enemy(card: CardData, target: CombatUnit, use_doub
 	var target_idx_before: int = _find_enemy_index(target)
 	var did_deal_damage: bool = false
 
-	# 火新卡【燃魂盾击】：按目标当前燃烧层数获得护甲
+	# 热过载指令【废热盾击】：按目标当前熔毁过热层数获得护盾
 	if card.burn_scale_block > 0 and target_burn_before > 0:
 		var burn_blk: int = target_burn_before * card.burn_scale_block
 		_grant_player_block(burn_blk, false)
 
-	# 多段伤害与水/火每段计数结算
+	# 多段伤害与休眠/过载每段计数结算
 	if card.damage > 0:
 		var hits: int = maxi(1, card.hit_count)
 		for hit_idx: int in range(hits):
@@ -801,12 +799,12 @@ func _resolve_card_effects_on_enemy(card: CardData, target: CombatUnit, use_doub
 			_add_element_gauge(target, card.element, card.element_gauge_add, 0)
 			applied_status = true
 
-	# 水新卡【寒波扩散】：目标处于冻结时，对全体存活敌人施加水计数
+	# 休眠协议指令【休眠溢散】：目标处于停机冻结时，对全体存活敌方施加休眠计数
 	if card.frozen_splash_water > 0 and target_was_frozen:
 		var alive_all: Array[CombatUnit] = _get_alive_enemies()
 		var alive_indices: Array[int] = _get_alive_enemy_indices()
 		if not alive_all.is_empty():
-			_add_log("【寒波扩散】目标处于冻结，对全体 %d 名敌人施加 +%d 水计数！" % [
+			_add_log("【休眠溢散】目标处于停机冻结，对全体 %d 名敌方施加 +%d 休眠计数！" % [
 				alive_all.size(),
 				card.frozen_splash_water,
 			])
@@ -815,17 +813,17 @@ func _resolve_card_effects_on_enemy(card: CardData, target: CombatUnit, use_doub
 				"source_idx": target_idx_before,
 				"target_indices": alive_indices,
 				"delta": card.frozen_splash_water,
-				"text": "💧 寒波扩散 +%d" % card.frozen_splash_water,
+				"text": "💧 休眠溢散 +%d" % card.frozen_splash_water,
 			})
 			for unit: CombatUnit in alive_all:
 				if unit.is_alive():
 					_add_element_gauge(unit, GameEnums.Element.WATER, card.frozen_splash_water, 0)
 			applied_status = true
 
-	# 物理新卡【嗜血突刺】：命中流血敌人返还本次出牌能量并额外施加 1 层流血
+	# 结构拆解指令【弱点穿刺】：命中外壳裂解敌方返还本次出牌能量并额外施加 1 层外壳裂解
 	if did_deal_damage and card.refund_on_bleed and target_had_bleed:
 		energy += card.cost
-		_add_log("【嗜血突刺】命中流血目标：返还 %d 点能量（当前能量 %d）并额外施加 1 层流血！" % [
+		_add_log("【弱点穿刺】命中外壳裂解目标：返还 %d 点能量（当前能量 %d）并额外施加 1 层外壳裂解！" % [
 			card.cost,
 			energy,
 		])
@@ -833,37 +831,37 @@ func _resolve_card_effects_on_enemy(card: CardData, target: CombatUnit, use_doub
 			"type": "engine_trigger",
 			"engine_id": "blood_lunge",
 			"element": GameEnums.Element.PHYSICAL,
-			"text": "🩸 嗜血突刺：退还 +%d⚡ +1流血" % card.cost,
+			"text": "🩸 弱点穿刺：退还 +%d⚡ +1裂解" % card.cost,
 		})
 		if target.is_alive():
 			_apply_bleed_to_enemy(target, 1)
 		applied_status = true
 
-	# 木过牌：攻击中毒层数 > 10 的敌人时，每张攻击牌命中该目标抽 1 张卡
+	# 病毒过牌（悖论数据汲取）：攻击认知错乱层数 > 10 的敌方时，每张攻击指令命中该目标抽 1 张指令
 	if did_deal_damage and target_had_high_poison and has_engine("wood_draw"):
 		_draw_cards(1)
-		_add_log("【木过牌】攻击中毒 >10 层的 %s，抽 1 张卡！" % target.unit_name)
+		_add_log("【病毒过牌】攻击认知错乱 >10 层的 %s，抽 1 张指令！" % target.unit_name)
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": "wood_draw",
 			"element": GameEnums.Element.WOOD,
-			"text": "🌿 木过牌触发：+1卡",
+			"text": "🌿 病毒过牌：+1指令",
 		})
 
-	# 卡牌直接附着异常状态
+	# 指令直接附着异常状态
 	if card.apply_status >= 0 and card.status_stacks > 0 and not card.apply_to_self:
 		if target.is_alive():
 			_apply_status_to_enemy(target, card.apply_status, card.status_stacks, 0)
 		applied_status = true
 
-	# 木能力：我方所有攻击牌额外施加 1 层中毒
+	# 病毒协议（全域逻辑覆写）：我方所有攻击指令额外施加 1 层认知错乱
 	if did_deal_damage and has_engine("wood_power") and target.is_alive():
 		_apply_poison_to_enemy(target, 1)
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": "wood_power",
 			"element": GameEnums.Element.WOOD,
-			"text": "🌿 木能力触发：攻击附带中毒",
+			"text": "🌿 病毒协议：攻击注入认知错乱",
 		})
 		applied_status = true
 
@@ -884,13 +882,13 @@ func _deal_player_card_hit_to_enemy(
 	if card.poison_scale_per_stack > 0 and target_poison > 0:
 		var poison_bonus: int = target_poison * card.poison_scale_per_stack
 		base_dmg += poison_bonus
-		notes.append("毒层增伤 +%d" % poison_bonus)
+		notes.append("错乱核爆 +%d" % poison_bonus)
 
 	var target_burn: int = target.get_status(GameEnums.Status.BURN)
 	if card.burn_scale_damage > 0 and target_burn > 0:
 		var burn_bonus: int = target_burn * card.burn_scale_damage
 		base_dmg += burn_bonus
-		notes.append("燃层增伤 +%d" % burn_bonus)
+		notes.append("熔毁增伤 +%d" % burn_bonus)
 
 	if card.synergy_status >= 0 and card.synergy_bonus_damage > 0:
 		if target.get_status(card.synergy_status) > 0:
@@ -899,13 +897,13 @@ func _deal_player_card_hit_to_enemy(
 
 	var after_poison: int = player.apply_poison_modifier(base_dmg)
 	if after_poison < base_dmg:
-		notes.append("中毒 -%d%%" % player.get_poison_reduction_percent())
+		notes.append("认知错乱 -%d%%" % player.get_poison_reduction_percent())
 
 	var final_outgoing: int = after_poison
 	if has_engine("wood_power") and target_poison > 0 and final_outgoing > 0:
 		var boosted: int = int(floor(float(final_outgoing) * (1.0 + float(target_poison) * 0.05)))
 		if boosted > final_outgoing:
-			notes.append("木能力 +%d%%" % (target_poison * 5))
+			notes.append("病毒协议 +%d%%" % (target_poison * 5))
 			final_outgoing = boosted
 
 	var dmg_mult: float = 2.0 if use_double_attack else 1.0
@@ -918,15 +916,15 @@ func _deal_player_card_hit_to_enemy(
 	var is_big_hit: bool = (total_incoming >= 15 or hp_lost >= 15)
 
 	if bleed_bonus > 0:
-		notes.append("目标流血 +%d" % bleed_bonus)
+		notes.append("外壳裂解 +%d" % bleed_bonus)
 	if vuln_bonus > 0:
-		notes.append("易伤 +25%%")
+		notes.append("护甲破损 +25%%")
 	if use_double_attack:
-		notes.append("蓄力倍击 ×2")
+		notes.append("功率倍增 ×2")
 
 	var hit_tag: String = "（第%d/%d段）" % [hit_idx + 1, total_hits] if total_hits > 1 else ""
 	var note_str: String = "（%s）" % "，".join(notes) if not notes.is_empty() else ""
-	_add_log("对 %s 造成 %d 点伤害%s%s（扣血 %d，剩余护甲 %d，HP %d/%d）" % [
+	_add_log("对 %s 造成 %d 点伤害%s%s（扣血 %d，剩余护盾 %d，HP %d/%d）" % [
 		target.unit_name,
 		total_incoming,
 		hit_tag,
@@ -966,7 +964,7 @@ func _add_element_gauge(enemy: CombatUnit, element: int, delta: int, trigger_dep
 		if enemy.water_gauge >= threshold:
 			while enemy.water_gauge >= threshold and enemy.is_alive():
 				enemy.water_gauge -= threshold
-				_add_log("【水计数满】%s 水计数达 %d，触发 %d 层【冻结】！（溢出保留 %d/%d）" % [
+				_add_log("【休眠计数满】%s 休眠计数达 %d，触发 %d 层【停机冻结】！（溢出保留 %d/%d）" % [
 					enemy.unit_name,
 					threshold,
 					WATER_GAUGE_FREEZE_STACKS,
@@ -984,7 +982,7 @@ func _add_element_gauge(enemy: CombatUnit, element: int, delta: int, trigger_dep
 				})
 				_apply_freeze_to_enemy(enemy, WATER_GAUGE_FREEZE_STACKS, trigger_depth, false)
 		else:
-			_add_log("%s 水计数 +%d（%d/%d）" % [enemy.unit_name, delta, enemy.water_gauge, threshold])
+			_add_log("%s 休眠计数 +%d（%d/%d）" % [enemy.unit_name, delta, enemy.water_gauge, threshold])
 			_emit_action_event({
 				"type": "gauge",
 				"element": GameEnums.Element.WATER,
@@ -1001,7 +999,7 @@ func _add_element_gauge(enemy: CombatUnit, element: int, delta: int, trigger_dep
 		if enemy.fire_gauge >= threshold:
 			while enemy.fire_gauge >= threshold and enemy.is_alive():
 				enemy.fire_gauge -= threshold
-				_add_log("【火计数满】%s 火计数达 %d，触发 %d 层【燃烧】！（溢出保留 %d/%d）" % [
+				_add_log("【过载计数满】%s 过载计数达 %d，触发 %d 层【熔毁过热】！（溢出保留 %d/%d）" % [
 					enemy.unit_name,
 					threshold,
 					FIRE_GAUGE_BURN_STACKS,
@@ -1019,8 +1017,8 @@ func _add_element_gauge(enemy: CombatUnit, element: int, delta: int, trigger_dep
 				})
 				_apply_burn_to_enemy(enemy, FIRE_GAUGE_BURN_STACKS)
 		else:
-			var amp_tag: String = "（炽焰增幅 ×2）" if effective_delta > delta else ""
-			_add_log("%s 火计数 +%d%s（%d/%d）" % [enemy.unit_name, effective_delta, amp_tag, enemy.fire_gauge, threshold])
+			var amp_tag: String = "（过载倍频 ×2）" if effective_delta > delta else ""
+			_add_log("%s 过载计数 +%d%s（%d/%d）" % [enemy.unit_name, effective_delta, amp_tag, enemy.fire_gauge, threshold])
 			_emit_action_event({
 				"type": "gauge",
 				"element": GameEnums.Element.FIRE,
@@ -1069,7 +1067,7 @@ func _apply_freeze_to_enemy(enemy: CombatUnit, stacks: int, trigger_depth: int =
 	var was_already_frozen: bool = enemy.get_status(GameEnums.Status.FREEZE) > 0
 	enemy.add_status(GameEnums.Status.FREEZE, stacks)
 	var enemy_idx: int = _find_enemy_index(enemy)
-	_add_log("%s 获得 %d 层【冻结】" % [enemy.unit_name, stacks])
+	_add_log("%s 获得 %d 层【停机冻结】" % [enemy.unit_name, stacks])
 	_emit_action_event({
 		"type": "status",
 		"status": GameEnums.Status.FREEZE,
@@ -1079,19 +1077,19 @@ func _apply_freeze_to_enemy(enemy: CombatUnit, stacks: int, trigger_depth: int =
 		"action": "apply",
 	})
 
-	# 水过牌：每有 1 个敌人进入冻结状态（含冻结转移），立刻抽 1 张卡并回复 1 点能量
+	# 休眠过牌（休眠同步缓存）：每有 1 名敌方进入停机冻结（含停机转移），立刻抽 1 张指令并回复 1 点能量
 	if has_engine("water_draw") and (not was_already_frozen or from_transfer):
 		energy += 1
 		_draw_cards(1)
-		_add_log("【水过牌】%s 进入冻结：抽 1 张卡并回复 1 点能量（当前能量 %d）！" % [enemy.unit_name, energy])
+		_add_log("【休眠过牌】%s 进入停机冻结：抽 1 张指令并回复 1 点能量（当前能量 %d）！" % [enemy.unit_name, energy])
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": "water_draw",
 			"element": GameEnums.Element.WATER,
-			"text": "💧 水过牌触发：+1卡 +1⚡",
+			"text": "💧 休眠过牌：+1指令 +1⚡",
 		})
 
-	# 水能力：敌人被冻结时，周围其他存活敌人 +1 水计数（含防无限递归深度限制）
+	# 休眠协议（低温溢出协议）：敌方被停机冻结时，周围其他存活敌方 +1 休眠计数（含防无限递归深度限制）
 	if has_engine("water_power") and trigger_depth < MAX_GAUGE_RECURSION_DEPTH and (not was_already_frozen or from_transfer):
 		var splash_targets: Array[CombatUnit] = []
 		var splash_indices: Array[int] = []
@@ -1101,19 +1099,19 @@ func _apply_freeze_to_enemy(enemy: CombatUnit, stacks: int, trigger_depth: int =
 				splash_targets.append(other)
 				splash_indices.append(i)
 		if not splash_targets.is_empty():
-			_add_log("【水能力】%s 冻结引发寒气扩散，周围 %d 名敌人 +1 水计数！" % [enemy.unit_name, splash_targets.size()])
+			_add_log("【休眠协议】%s 停机引发休眠溢出，周围 %d 名敌方 +1 休眠计数！" % [enemy.unit_name, splash_targets.size()])
 			_emit_action_event({
 				"type": "water_splash",
 				"source_idx": enemy_idx,
 				"target_indices": splash_indices,
 				"delta": 1,
-				"text": "💧 寒气扩散 +1",
+				"text": "💧 休眠溢出 +1",
 			})
 			_emit_action_event({
 				"type": "engine_trigger",
 				"engine_id": "water_power",
 				"element": GameEnums.Element.WATER,
-				"text": "💧 水能力触发：周围敌人 +1 水计数",
+				"text": "💧 休眠协议：周围敌方 +1 休眠计数",
 			})
 			for other: CombatUnit in splash_targets:
 				if other.is_alive():
@@ -1125,8 +1123,8 @@ func _apply_burn_to_enemy(enemy: CombatUnit, stacks: int) -> void:
 		return
 	var effective_stacks: int = stacks * 2 if (fire_double_this_turn and phase == "PLAYER_TURN") else stacks
 	enemy.add_status(GameEnums.Status.BURN, effective_stacks)
-	var amp_tag: String = "（炽焰增幅 ×2）" if effective_stacks > stacks else ""
-	_add_log("%s 获得 %d 层【燃烧】%s" % [enemy.unit_name, effective_stacks, amp_tag])
+	var amp_tag: String = "（过载倍频 ×2）" if effective_stacks > stacks else ""
+	_add_log("%s 获得 %d 层【熔毁过热】%s" % [enemy.unit_name, effective_stacks, amp_tag])
 	_emit_action_event({
 		"type": "status",
 		"status": GameEnums.Status.BURN,
@@ -1135,15 +1133,15 @@ func _apply_burn_to_enemy(enemy: CombatUnit, stacks: int) -> void:
 		"target_is_player": false,
 		"action": "apply",
 	})
-	# 火能力：每次附加燃烧时玩家获得 +1 能量
+	# 过载协议（超频散热核心）：每次附加熔毁过热时获得 +1 能量
 	if has_engine("fire_power"):
 		energy += 1
-		_add_log("【火能力】附加燃烧触发：获得 +1 能量（当前能量 %d）！" % energy)
+		_add_log("【过载协议】附加熔毁过热触发：获得 +1 能量（当前能量 %d）！" % energy)
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": "fire_power",
 			"element": GameEnums.Element.FIRE,
-			"text": "🔥 火能力触发：+1⚡",
+			"text": "🔥 过载协议：+1⚡",
 		})
 
 
@@ -1153,8 +1151,8 @@ func _apply_poison_to_enemy(enemy: CombatUnit, base_stacks: int) -> void:
 	var bonus: int = 1 if _has_active_core_relic("core_wood") else 0
 	var total_stacks: int = base_stacks + bonus
 	enemy.add_status(GameEnums.Status.POISON, total_stacks)
-	var relic_note: String = "（木核 +1）" if bonus > 0 else ""
-	_add_log("%s 获得 %d 层【中毒】%s（当前 %d 层，攻防 -%d%%）" % [
+	var relic_note: String = "（悖论核 +1）" if bonus > 0 else ""
+	_add_log("%s 获得 %d 层【认知错乱】%s（当前 %d 层，攻防 -%d%%）" % [
 		enemy.unit_name,
 		total_stacks,
 		relic_note,
@@ -1177,8 +1175,8 @@ func _apply_bleed_to_enemy(enemy: CombatUnit, base_stacks: int) -> void:
 	var bonus: int = 1 if _has_active_core_relic("core_physical") else 0
 	var total_stacks: int = base_stacks + bonus
 	enemy.add_status(GameEnums.Status.BLEED, total_stacks)
-	var relic_note: String = "（物理核 +1）" if bonus > 0 else ""
-	_add_log("%s 获得 %d 层【流血】%s（当前 %d 层）" % [
+	var relic_note: String = "（拆解核 +1）" if bonus > 0 else ""
+	_add_log("%s 获得 %d 层【外壳裂解】%s（当前 %d 层）" % [
 		enemy.unit_name,
 		total_stacks,
 		relic_note,
@@ -1193,19 +1191,19 @@ func _apply_bleed_to_enemy(enemy: CombatUnit, base_stacks: int) -> void:
 		"action": "apply",
 	})
 
-	# 物理过牌：每累计施加 4 层流血，抽 1 张卡（保留余数）
+	# 拆解过牌（高频拆解节拍）：每累计施加 4 层外壳裂解，抽 1 张指令（保留余数）
 	if has_engine("physical_draw"):
 		physical_bleed_counter += total_stacks
 		var draws: int = physical_bleed_counter / 4
 		physical_bleed_counter = physical_bleed_counter % 4
 		if draws > 0:
 			_draw_cards(draws)
-			_add_log("【物理过牌】累计施加流血达标，抽 %d 张卡（余数 %d/4）！" % [draws, physical_bleed_counter])
+			_add_log("【拆解过牌】累计外壳裂解达标，抽 %d 张指令（余数 %d/4）！" % [draws, physical_bleed_counter])
 			_emit_action_event({
 				"type": "engine_trigger",
 				"engine_id": "physical_draw",
 				"element": GameEnums.Element.PHYSICAL,
-				"text": "🩸 物理过牌触发：+%d 卡" % draws,
+				"text": "🩸 拆解过牌：+%d 指令" % draws,
 			})
 
 
@@ -1218,7 +1216,7 @@ func _calc_enemy_attack_damage_against_player(enemy: CombatUnit, raw_value: int)
 		dmg = maxi(1, int(floor(float(raw_value) * enemy.get_poison_factor() * 0.5)))
 	else:
 		dmg = enemy.apply_poison_modifier(raw_value)
-	# 树皮护佑固定减伤：在中毒降攻与木能力 -50% 乘算后扣除，可减至 0
+	# 缓冲隔离层固定减伤：在认知错乱降攻与病毒协议 -50% 乘算后扣除，可减至 0
 	if player_flat_dr > 0:
 		dmg = maxi(0, dmg - player_flat_dr)
 	return dmg
@@ -1236,9 +1234,9 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 	var stacks: int = int(intent.get("stacks", 0))
 	var label: String = str(intent.get("label", "行动"))
 
-	# 敌方沉默（由玩家施加）：非攻击意图强制转为低伤基础攻击（5伤）
+	# 敌方指令静默（由我方施加）：非攻击意图强制转为低伤基础攻击（5伤）
 	if enemy.get_status(GameEnums.Status.SILENCE) > 0 and intent_type != GameEnums.EnemyIntentType.ATTACK:
-		_add_log("【沉默】%s 无法执行【%s】，强制转为 %d 点基础攻击！" % [
+		_add_log("【指令静默】%s 无法执行【%s】，强制转为 %d 点基础攻击！" % [
 			enemy.unit_name,
 			label,
 			SILENCED_ENEMY_ATTACK_DAMAGE,
@@ -1247,7 +1245,7 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 		value = SILENCED_ENEMY_ATTACK_DAMAGE
 		status_id = -1
 		stacks = 0
-		label = "沉默基础攻击"
+		label = "静默基础攻击"
 
 	_emit_action_event({
 		"type": "enemy_action_start",
@@ -1266,9 +1264,9 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 
 		GameEnums.EnemyIntentType.DEFEND:
 			var blk: int = enemy.apply_poison_modifier(value)
-			var poison_note: String = "（中毒 -%d%%）" % enemy.get_poison_reduction_percent() if blk < value else ""
+			var poison_note: String = "（认知错乱 -%d%%）" % enemy.get_poison_reduction_percent() if blk < value else ""
 			enemy.block += blk
-			_add_log("%s 使用【%s】%s，获得 %d 点护甲（当前护甲 %d）" % [
+			_add_log("%s 执行【%s】%s，获得 %d 点护盾（当前护盾 %d）" % [
 				enemy.unit_name,
 				label,
 				poison_note,
@@ -1298,16 +1296,15 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 					})
 			if status_id >= 0 and stacks > 0:
 				enemy.add_status(status_id, stacks)
-			_add_log("%s 使用【%s】强化自身" % [enemy.unit_name, label])
+			_add_log("%s 执行【%s】强化自身" % [enemy.unit_name, label])
 
 		GameEnums.EnemyIntentType.DEBUFF:
 			if status_id >= 0 and stacks > 0:
-				# v3.0 敌人不给玩家施加硬控/干扰，仅保留数值型异常
 				if status_id == GameEnums.Status.FREEZE or status_id == GameEnums.Status.SILENCE or status_id == GameEnums.Status.HALLUCINATION:
-					_add_log("%s 使用【%s】（无控制效果）" % [enemy.unit_name, label])
+					_add_log("%s 执行【%s】（无控制效果）" % [enemy.unit_name, label])
 				else:
 					player.add_status(status_id, stacks)
-					_add_log("%s 使用【%s】，对玩家施加 %d 层【%s】！" % [
+					_add_log("%s 执行【%s】，对我方施加 %d 层【%s】！" % [
 						enemy.unit_name,
 						label,
 						stacks,
@@ -1322,7 +1319,7 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 						"action": "apply",
 					})
 			else:
-				_add_log("%s 使用【%s】" % [enemy.unit_name, label])
+				_add_log("%s 执行【%s】" % [enemy.unit_name, label])
 
 		GameEnums.EnemyIntentType.SUMMON:
 			if get_alive_enemy_count() < MAX_ALIVE_ENEMIES_FOR_SUMMON:
@@ -1331,7 +1328,7 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 				var minion_unit: CombatUnit = CombatUnit.create_enemy(minion_data)
 				enemies.append(minion_unit)
 				var new_idx: int = enemies.size() - 1
-				_add_log("👑 %s 召唤了随从【%s】（HP %d）！" % [
+				_add_log("👑 %s 召唤增援【%s】（HP %d）！" % [
 					enemy.unit_name,
 					minion_unit.unit_name,
 					minion_unit.max_hp,
@@ -1341,12 +1338,12 @@ func _execute_enemy_intent(enemy: CombatUnit) -> void:
 					"enemy_idx": new_idx,
 					"enemy_name": minion_unit.unit_name,
 					"summoner_idx": enemy_idx,
-					"text": "召唤随从：" + minion_unit.unit_name,
+					"text": "%s 召唤增援：%s" % [enemy.unit_name, minion_unit.unit_name],
 				})
 			else:
 				var fallback_blk: int = enemy.apply_poison_modifier(SUMMON_FULL_FALLBACK_BLOCK)
 				enemy.block += fallback_blk
-				_add_log("%s 场上已满 %d 名敌人，召唤改为自身获得 %d 点护甲！" % [
+				_add_log("%s 战场已满 %d 名单位，增援转为自身获得 %d 点护盾！" % [
 					enemy.unit_name,
 					MAX_ALIVE_ENEMIES_FOR_SUMMON,
 					fallback_blk,
@@ -1378,10 +1375,10 @@ func _execute_hallucinated_enemy_attack(
 			candidates.append(other)
 		var chosen: CombatUnit = candidates[randi() % candidates.size()]
 		if chosen == player:
-			_add_log("【幻觉】%s 陷入幻觉胡乱攻击，仍锁定了玩家！" % attacker.unit_name)
+			_add_log("【信号幻觉】%s 传感器错乱，攻击仍锁定了我方！" % attacker.unit_name)
 			_apply_enemy_attack_to_target(attacker, player, raw_value, status_id, stacks, label)
 		else:
-			_add_log("【幻觉】%s 陷入幻觉，转而攻击同伴 %s！" % [attacker.unit_name, chosen.unit_name])
+			_add_log("【信号幻觉】%s 敌我识别失效，转而攻击友军 %s！" % [attacker.unit_name, chosen.unit_name])
 			_apply_enemy_attack_to_target(attacker, chosen, raw_value, status_id, stacks, label)
 	else:
 		if randf() < 0.5:
@@ -1390,7 +1387,7 @@ func _execute_hallucinated_enemy_attack(
 			var self_res: Dictionary = attacker.take_damage_detailed(self_dmg)
 			var hp_lost: int = int(self_res.get("hp_lost", 0))
 			var blk: int = int(self_res.get("blocked", 0))
-			_add_log("【幻觉】%s 攻击偏斜打空，误伤自身 %d 点伤害（扣血 %d）！" % [
+			_add_log("【信号幻觉】%s 攻击偏斜打空，反伤自身 %d 点伤害（扣血 %d）！" % [
 				attacker.unit_name,
 				self_dmg,
 				hp_lost,
@@ -1409,7 +1406,7 @@ func _execute_hallucinated_enemy_attack(
 			if not attacker.is_alive():
 				_on_enemy_killed(attacker)
 		else:
-			_add_log("【幻觉】%s 在幻觉中胡乱挥击，仍命中了玩家！" % attacker.unit_name)
+			_add_log("【信号幻觉】%s 乱序攻击仍命中了我方！" % attacker.unit_name)
 			_apply_enemy_attack_to_target(attacker, player, raw_value, status_id, stacks, label)
 
 
@@ -1429,16 +1426,16 @@ func _apply_enemy_attack_to_target(
 		dmg = _calc_enemy_attack_damage_against_player(attacker, raw_value)
 		var poison_stacks: int = attacker.get_status(GameEnums.Status.POISON)
 		if poison_stacks > 0:
-			mod_notes.append("中毒 -%d%%" % attacker.get_poison_reduction_percent())
+			mod_notes.append("认知错乱 -%d%%" % attacker.get_poison_reduction_percent())
 			if has_engine("wood_power"):
-				mod_notes.append("木能力 ×50%%")
+				mod_notes.append("病毒协议 ×50%%")
 				wood_power_triggered = true
 		if player_flat_dr > 0:
-			mod_notes.append("树皮护佑 -%d" % player_flat_dr)
+			mod_notes.append("缓冲隔离层 -%d" % player_flat_dr)
 	else:
 		dmg = attacker.apply_poison_modifier(raw_value)
 		if dmg < raw_value:
-			mod_notes.append("中毒 -%d%%" % attacker.get_poison_reduction_percent())
+			mod_notes.append("认知错乱 -%d%%" % attacker.get_poison_reduction_percent())
 
 	var dmg_res: Dictionary = target.take_damage_detailed(dmg)
 	var total_incoming: int = int(dmg_res.get("total", dmg))
@@ -1447,12 +1444,12 @@ func _apply_enemy_attack_to_target(
 	var hp_lost: int = int(dmg_res.get("hp_lost", 0))
 	var blocked: int = int(dmg_res.get("blocked", 0))
 	if bleed_bonus > 0:
-		mod_notes.append("流血 +%d" % bleed_bonus)
+		mod_notes.append("外壳裂解 +%d" % bleed_bonus)
 	if vuln_bonus > 0:
-		mod_notes.append("易伤 +25%%")
+		mod_notes.append("护甲破损 +25%%")
 
 	var note_str: String = "（%s）" % "，".join(mod_notes) if not mod_notes.is_empty() else ""
-	_add_log("%s 使用【%s】攻击 %s %d 点%s（扣血 %d，剩余护甲 %d）" % [
+	_add_log("%s 执行【%s】攻击 %s %d 点%s（扣血 %d，剩余护盾 %d）" % [
 		attacker.unit_name,
 		label,
 		target.unit_name,
@@ -1467,7 +1464,7 @@ func _apply_enemy_attack_to_target(
 			"type": "engine_trigger",
 			"engine_id": "wood_power",
 			"element": GameEnums.Element.WOOD,
-			"text": "🌿 木能力触发：中毒敌伤害 -50%",
+			"text": "🌿 病毒协议：错乱敌伤 -50%",
 		})
 
 	_emit_action_event({
@@ -1482,15 +1479,15 @@ func _apply_enemy_attack_to_target(
 		"is_big_hit": total_incoming >= 15,
 	})
 
-	# 火过牌：被处于燃烧状态的敌人攻击时，立刻抽 1 张卡加入手牌（下回合开始不清空手牌）
+	# 过载过牌（废热回收回路）：被熔毁过热敌方攻击时，立刻抽 1 张指令加入手牌（下回合开始不清空手牌）
 	if target.is_player and target.is_alive() and attacker.get_status(GameEnums.Status.BURN) > 0 and has_engine("fire_draw"):
 		_draw_cards(1)
-		_add_log("【火过牌】被燃烧中的 %s 攻击，立刻抽 1 张卡保留至下回合！" % attacker.unit_name)
+		_add_log("【过载过牌】被熔毁过热的 %s 攻击，立刻抽 1 张指令保留至下回合！" % attacker.unit_name)
 		_emit_action_event({
 			"type": "engine_trigger",
 			"engine_id": "fire_draw",
 			"element": GameEnums.Element.FIRE,
-			"text": "🔥 火过牌触发：受击抽 +1 卡",
+			"text": "🔥 过载过牌：受击抽 +1 指令",
 		})
 
 	if status_id >= 0 and stacks > 0 and target.is_alive():
@@ -1525,7 +1522,7 @@ func _process_player_turn_end_statuses() -> void:
 	if burn_stacks > 0:
 		var burn_lost: int = player.take_direct_damage(burn_stacks)
 		player.dec_status(GameEnums.Status.BURN, 1)
-		_add_log("【燃烧】玩家回合末受到 %d 点灼烧伤害（剩余燃烧: %d）" % [
+		_add_log("【熔毁过热】我方回合末受到 %d 点过热伤害（剩余熔毁过热: %d）" % [
 			burn_lost,
 			player.get_status(GameEnums.Status.BURN),
 		])
@@ -1537,7 +1534,7 @@ func _process_player_turn_end_statuses() -> void:
 			"hp_lost": burn_lost,
 			"doubled": false,
 		})
-	# v2.0/v3.0 中毒每回合不衰减，易伤/沉默/幻觉各衰减 1 层
+	# 认知错乱每回合不衰减，护甲破损/指令静默/信号幻觉各衰减 1 层
 	player.dec_status(GameEnums.Status.SILENCE, 1)
 	player.dec_status(GameEnums.Status.HALLUCINATION, 1)
 	player.dec_status(GameEnums.Status.VULNERABLE, 1)
@@ -1564,21 +1561,21 @@ func _on_enemy_killed(enemy: CombatUnit) -> void:
 	var killed_idx: int = _find_enemy_index(enemy)
 	var had_freeze: bool = enemy.get_status(GameEnums.Status.FREEZE) > 0
 	var bleed_stacks: int = enemy.get_status(GameEnums.Status.BLEED)
-	_add_log("%s 阵亡！" % enemy.unit_name)
+	_add_log("%s 已被击毁！" % enemy.unit_name)
 
-	# 遗物【噬血之牙】击杀回血
+	# 模块【纳米回收爪】击毁回血
 	if _has_relic("vampire_fang") and player != null and player.is_alive():
 		var healed: int = player.heal(4)
-		_add_log("遗物【噬血之牙】触发：恢复 %d 点生命（%d/%d）" % [healed, player.hp, player.max_hp])
+		_add_log("模块【纳米回收爪】触发：恢复 %d 点生命（%d/%d）" % [healed, player.hp, player.max_hp])
 
-	# 物理能力：击杀带有流血的敌人时，回 ceil(流血*0.25) 血(上限12)、+1能量、抽 ceil(流血*0.25) 卡(上限5)
+	# 拆解协议（残骸零件回收）：击毁外壳裂解敌方时回 ceil(裂解*0.25) 血(上限12)、+1能量、抽 ceil(裂解*0.25) 指令(上限5)
 	if has_engine("physical_power") and bleed_stacks > 0 and player != null and player.is_alive():
 		var heal_amt: int = mini(12, int(ceil(float(bleed_stacks) * 0.25)))
 		var draw_amt: int = mini(5, int(ceil(float(bleed_stacks) * 0.25)))
 		var actual_healed: int = player.heal(heal_amt)
 		energy += 1
 		_draw_cards(draw_amt)
-		_add_log("【物理能力】收割 %d 层流血的 %s：回复 %d 生命、+1 能量、抽 %d 张卡！" % [
+		_add_log("【拆解协议】零件回收（%d 层外壳裂解 %s）：回复 %d 生命、+1 能量、抽 %d 张指令！" % [
 			bleed_stacks,
 			enemy.unit_name,
 			actual_healed,
@@ -1588,17 +1585,17 @@ func _on_enemy_killed(enemy: CombatUnit) -> void:
 			"type": "engine_trigger",
 			"engine_id": "physical_power",
 			"element": GameEnums.Element.PHYSICAL,
-			"text": "🩸 物理收割：+%dHP +1⚡ +%d卡" % [actual_healed, draw_amt],
+			"text": "🩸 拆解收割：+%dHP +1⚡ +%d指令" % [actual_healed, draw_amt],
 		})
 
-	# 腐化事件：非僵尸敌人阵亡立刻生成腐化僵尸
+	# 备份重启事件：非机骸敌方被击毁后立刻重启为【暴走机骸】继续战斗
 	if battle_event == GameEnums.BattleEvent.CORRUPTION:
 		if enemy.enemy_data != null and not enemy.enemy_data.is_zombie:
 			var zombie_data: EnemyData = ContentDB.create_zombie_enemy()
 			var zombie_unit: CombatUnit = CombatUnit.create_enemy(zombie_data)
 			enemies.append(zombie_unit)
 			var spawn_idx: int = enemies.size() - 1
-			_add_log("【腐化事件】%s 阵亡后尸骸异变，生成【%s】（HP %d）继续战斗！" % [
+			_add_log("【备份重启】%s 残骸被失控网络接管，重启为【%s】（HP %d）继续战斗！" % [
 				enemy.unit_name,
 				zombie_unit.unit_name,
 				zombie_unit.max_hp,
@@ -1607,26 +1604,26 @@ func _on_enemy_killed(enemy: CombatUnit) -> void:
 				"type": "corruption_spawn",
 				"enemy_idx": spawn_idx,
 				"enemy_name": zombie_unit.unit_name,
-				"text": "☠ 腐化异变 → %s参战！" % zombie_unit.unit_name,
+				"text": "⚠ 备份重启 → %s参战！" % zombie_unit.unit_name,
 			})
 
-	# 水能力：被冻结的敌人被击杀时，将 1 层冻结转移给另一名存活敌人（优先选未冻结敌人）
+	# 休眠协议（低温溢出协议）：停机冻结敌方被击毁时，将 1 层停机冻结转移给另一名存活敌方
 	if has_engine("water_power") and had_freeze:
 		var transfer_target: CombatUnit = _pick_freeze_transfer_target(enemy)
 		if transfer_target != null:
 			var to_idx: int = _find_enemy_index(transfer_target)
-			_add_log("【水能力】%s 阵亡，将 1 层【冻结】转移给 %s！" % [enemy.unit_name, transfer_target.unit_name])
+			_add_log("【休眠协议】%s 击毁，将 1 层【停机冻结】转移给 %s！" % [enemy.unit_name, transfer_target.unit_name])
 			_emit_action_event({
 				"type": "freeze_transfer",
 				"from_idx": killed_idx,
 				"to_idx": to_idx,
-				"text": "❄ 冻结转移！",
+				"text": "❄ 停机协议转移！",
 			})
 			_emit_action_event({
 				"type": "engine_trigger",
 				"engine_id": "water_power",
 				"element": GameEnums.Element.WATER,
-				"text": "💧 水能力触发：冻结转移 → %s" % transfer_target.unit_name,
+				"text": "💧 休眠协议：停机转移 → %s" % transfer_target.unit_name,
 			})
 			_apply_freeze_to_enemy(transfer_target, 1, 1, true)
 
@@ -1654,7 +1651,7 @@ func _check_battle_end() -> bool:
 			ult_window_changed.emit(false, "")
 		if _run_state != null:
 			_run_state.player_hp = 0
-		_add_log("=== 战败！玩家生命归零 ===")
+		_add_log("=== 连接中断！生命体征归零 ===")
 		state_changed.emit()
 		battle_ended.emit(false)
 		return true
@@ -1666,7 +1663,7 @@ func _check_battle_end() -> bool:
 			ult_window_changed.emit(false, "")
 		if _run_state != null:
 			_run_state.player_hp = player.hp
-		_add_log("=== 战斗胜利！剩余生命 %d/%d ===" % [player.hp, player.max_hp])
+		_add_log("=== 威胁清除！剩余生命 %d/%d ===" % [player.hp, player.max_hp])
 		state_changed.emit()
 		battle_ended.emit(true)
 		return true
@@ -1680,13 +1677,13 @@ func _add_ult_charge(amount: int, source_label: String) -> void:
 	var before: int = ult_charge
 	ult_charge = mini(ult_max, ult_charge + amount)
 	if ult_charge > before:
-		_add_log("%s：大招充能 +%d（%d/%d）" % [source_label, ult_charge - before, ult_charge, ult_max])
+		_add_log("%s：中断充能 +%d（%d/%d）" % [source_label, ult_charge - before, ult_charge, ult_max])
 
 
 func _draw_cards(count: int) -> void:
 	for _i: int in range(count):
 		if hand.size() >= HAND_LIMIT:
-			_add_log("手牌已达上限（%d），无法继续抽牌" % HAND_LIMIT)
+			_add_log("指令缓存已达上限（%d），无法继续抽牌" % HAND_LIMIT)
 			break
 		if draw_pile.is_empty():
 			if discard_pile.is_empty():
@@ -1695,7 +1692,7 @@ func _draw_cards(count: int) -> void:
 				draw_pile.append(card)
 			discard_pile.clear()
 			draw_pile.shuffle()
-			_add_log("抽牌堆已空，将弃牌堆洗入抽牌堆（%d 张）" % draw_pile.size())
+			_add_log("待读序列已空，回收缓存重新洗牌（%d 条）" % draw_pile.size())
 		var drawn: CardData = draw_pile.pop_back()
 		hand.append(drawn)
 

@@ -162,49 +162,49 @@ func refresh_description() -> void:
 	if custom_description != "":
 		var desc_text: String = custom_description
 		var tags: Array[String] = []
-		if is_unique and not desc_text.contains("[唯一]"):
-			tags.append("[唯一]")
-		if is_opener and not desc_text.contains("[先机]"):
-			tags.append("[先机]")
+		if is_unique and not desc_text.contains("[独有协议]"):
+			tags.append("[独有协议]")
+		if is_opener and not desc_text.contains("[优先加载]"):
+			tags.append("[优先加载]")
 		if not tags.is_empty():
 			desc_text += " " + "".join(tags)
 		description = desc_text
 		return
 
 	var parts: Array[String] = []
-	var target_prefix: String = "全体敌人" if target_all else "目标"
+	var target_prefix: String = "全体敌方" if target_all else "目标"
 	if damage > 0:
 		var elem_prefix: String = ""
 		if element != GameEnums.Element.NONE:
-			elem_prefix = GameEnums.element_name(element) + "属性"
+			elem_prefix = GameEnums.element_short_name(element)
 		if hit_count > 1:
 			parts.append("对%s造成%d×%d段%s伤害" % [target_prefix, damage, hit_count, elem_prefix])
 		else:
 			parts.append("对%s造成%d点%s伤害" % [target_prefix, damage, elem_prefix])
 	if burn_scale_damage > 0:
-		parts.append("目标每层燃烧额外+%d伤害" % burn_scale_damage)
+		parts.append("目标每层熔毁过热额外+%d伤害" % burn_scale_damage)
 	if burn_scale_block > 0:
-		parts.append("目标每层燃烧获得%d点护甲" % burn_scale_block)
+		parts.append("目标每层熔毁过热获得%d点护盾" % burn_scale_block)
 	if element_gauge_add > 0 and (element == GameEnums.Element.WATER or element == GameEnums.Element.FIRE):
-		var gauge_elem: String = GameEnums.element_name(element)
+		var gauge_label: String = "休眠计数" if element == GameEnums.Element.WATER else "过载计数"
 		if hit_count > 1:
-			parts.append("每段+%d%s计数" % [element_gauge_add, gauge_elem])
+			parts.append("每段+%d%s" % [element_gauge_add, gauge_label])
 		else:
-			parts.append("+%d%s计数" % [element_gauge_add, gauge_elem])
+			parts.append("+%d%s" % [element_gauge_add, gauge_label])
 	if frozen_splash_water > 0:
-		parts.append("若目标处于冻结则对全体敌人+%d水计数" % frozen_splash_water)
+		parts.append("若目标处于停机冻结则对全体敌方+%d休眠计数" % frozen_splash_water)
 	if double_burn_and_fire_turn:
-		parts.append("本回合施加燃烧层数与火计数翻倍")
+		parts.append("本回合施加熔毁过热层数与过载计数翻倍")
 	if poison_scale_per_stack > 0:
-		parts.append("目标每层中毒额外+%d伤害" % poison_scale_per_stack)
+		parts.append("目标每层认知错乱额外+%d伤害" % poison_scale_per_stack)
 	if flat_damage_reduction_turn > 0:
 		parts.append("本回合每次受敌伤害-%d" % flat_damage_reduction_turn)
 	if refund_on_bleed:
-		parts.append("命中流血目标返还能量并额外施加1层流血")
+		parts.append("命中外壳裂解目标返还能量并额外施加1层外壳裂解")
 	if double_next_attack:
 		parts.append("本回合下一次攻击伤害翻倍")
 	if block > 0:
-		parts.append("获得%d点护甲" % block)
+		parts.append("获得%d点护盾" % block)
 	if apply_status >= 0 and status_stacks > 0:
 		var status_target: String = "自身" if apply_to_self else target_prefix
 		var unit_word: String = "回合" if apply_status == GameEnums.Status.VULNERABLE else "层"
@@ -212,15 +212,15 @@ func refresh_description() -> void:
 	if synergy_status >= 0 and synergy_bonus_damage > 0:
 		parts.append("若目标处于%s则额外+%d伤害" % [GameEnums.status_name(synergy_status), synergy_bonus_damage])
 	if draw_count > 0:
-		parts.append("抽%d张牌" % draw_count)
+		parts.append("抽取%d张指令" % draw_count)
 	if energy_gain > 0:
 		parts.append("获得%d点能量" % energy_gain)
 	if is_basic_attack:
-		parts.append("[基础攻击]")
+		parts.append("[基础指令]")
 	if is_unique:
-		parts.append("[唯一]")
+		parts.append("[独有协议]")
 	if is_opener:
-		parts.append("[先机]")
+		parts.append("[优先加载]")
 	if exhaust:
-		parts.append("[消耗]")
+		parts.append("[单次消耗]")
 	description = "，".join(parts)

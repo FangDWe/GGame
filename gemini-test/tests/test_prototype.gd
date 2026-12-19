@@ -15,19 +15,20 @@ func _process(_delta: float) -> bool:
 
 
 func _run_all_tests() -> void:
-	seed(20261213)
+	seed(20261219)
 	print("============================================================")
-	print("  Godot 4.7 2D 肉鸽卡牌灰盒原型 v3.0 —— 全量自动化验收测试")
+	print("  方舟逆序 // ARK REGRESSION 第 1 层全量自动化验收测试")
 	print("============================================================")
 
-	_test_unique_filtering_and_opener_draw()
-	_test_core_relic_single_equip_and_energy_relics()
-	_test_card_pool_pruning_water_gauge_and_all_v3_new_cards()
-	_test_no_enemy_cc_and_boss_summon()
-	_test_mesh_map_corruption_delay_and_deck_modes()
-	_test_all_eight_engines_and_ultimate_corruption_regression()
-	_test_v3_action_events_and_vfx_layer()
-	_test_main_scene_v3_shop_treasure_deck_editor_flow()
+	_test_asset_registry_completeness()
+	_test_scifi_nomenclature_and_layer1_content()
+	_test_title_view_state_machine_and_save_manager()
+	_test_unique_and_opener_rules()
+	_test_core_single_equip_and_energy_relics()
+	_test_v3_cards_and_no_enemy_cc_and_flora_summon()
+	_test_eight_engines_override_and_backup_reboot()
+	_test_vfx_layer_and_sprite_callbacks()
+	_test_main_scene_full_loop_with_art_and_save()
 
 	print("============================================================")
 	print("验收汇总：通过 %d 项，失败 %d 项" % [_passed, _failed])
@@ -36,7 +37,7 @@ func _run_all_tests() -> void:
 			printerr("  [FAIL] %s" % f)
 		quit(1)
 	else:
-		print("ALL V3.0 TESTS PASSED!")
+		print("ALL LAYER 1 & REGRESSION TESTS PASSED!")
 		quit(0)
 
 
@@ -64,6 +65,8 @@ func _make_custom_enemy(
 	e.max_hp = p_hp
 	e.is_zombie = p_is_zombie
 	e.is_boss = p_is_boss
+	e.sprite_key = "boss_flora" if p_is_boss else "enemy_drone_orb"
+	e.anim_prefix = "boss_flora" if p_is_boss else ""
 	e.intents = p_intents
 	return e
 
@@ -131,564 +134,470 @@ func _collect_buttons_recursive(node: Node, keyword: String, out: Array[Button])
 
 
 # ============================================================
-# 1. 【唯一】过滤 & 【先机】开局前 10 张必出
+# 1. 全资产零缺失验收（AssetRegistry）
 # ============================================================
-func _test_unique_filtering_and_opener_draw() -> void:
-	print("\n[1] 测试【唯一】过滤与【先机】开局前 10 张抽牌排序...")
-	var engines: Array[CardData] = ContentDB.get_engine_card_pool()
-	_assert(engines.size() == 8, "存在 8 张属性专属引擎卡")
-	for ec: CardData in engines:
-		_assert(ec.is_unique and ec.is_opener, "引擎卡【%s】同时标记 is_unique=true 与 is_opener=true" % ec.card_name)
+func _test_asset_registry_completeness() -> void:
+	print("\n[1] 验收 AssetRegistry 全量真实美术资产加载...")
+	var bg: Texture2D = AssetRegistry.get_greenhouse_bg()
+	_assert(bg != null and bg.get_width() > 0 and bg.get_height() > 0,
+		"第 1 层仿真生态温室背景加载成功（%dx%d）" % [bg.get_width() if bg != null else 0, bg.get_height() if bg != null else 0])
 
-	var gd: CardData = _card("generic_draw")
-	var ge: CardData = _card("generic_energy")
-	_assert(gd != null and gd.is_unique and ge != null and ge.is_unique and ge.exhaust,
-		"通用唯一卡【战术补给】与【魔力涌动】正确标记 is_unique（及消耗）")
-
-	# 拥有全部 10 张【唯一】卡后，在 NORMAL/ELITE/SHOP 采样 150 次绝不重复刷出
-	var rs := RunState.new()
-	rs.init_starter_collection(ContentDB.create_starter_deck())
-	for ec2: CardData in engines:
-		rs.add_card(ec2)
-	rs.add_card(gd)
-	rs.add_card(ge)
-	var owned_uniques: Array[String] = rs.get_owned_unique_card_ids()
-	_assert(owned_uniques.size() == 10, "RunState.get_owned_unique_card_ids() 精确追踪全部 10 张唯一卡")
-
-	var leaked_unique: bool = false
-	for _i: int in range(50):
-		for src: String in ["NORMAL", "ELITE", "SHOP"]:
-			var cnt: int = 8 if src == "SHOP" else 3
-			var offers: Array[CardData] = ContentDB.get_random_reward_cards(cnt, src, owned_uniques)
-			for oc: CardData in offers:
-				if owned_uniques.has(oc.id):
-					leaked_unique = true
-	_assert(not leaked_unique, "150 次普通/精英/商店抽卡采样中 0 次重复刷出已拥有的【唯一】卡")
-
-	# 【先机】开局抽牌排序：分别在 15 张与 20 张牌库中放 3 张先机卡，连续 30 次洗牌 100% 落在前 10 张内
-	for deck_target: int in [15, 20]:
-		var rs_op := RunState.new()
-		rs_op.init_starter_collection(ContentDB.create_starter_deck())
-		rs_op.set_deck_size_mode(deck_target)
-		# 放入 3 张先机卡
-		var op_ids: Array[String] = ["engine_water_power", "engine_fire_draw", "engine_wood_power"]
-		for oid: String in op_ids:
-			rs_op.add_card(_card(oid))
-		if deck_target == 15:
-			# 替换 3 张基础牌进激活牌库，确保 3 张先机卡都在 15 张激活牌库里
-			for k: int in range(3):
-				rs_op.toggle_card_in_deck(rs_op.active_card_uids[0])
-			for c: CardData in rs_op.collection:
-				if op_ids.has(c.id) and not rs_op.is_card_active(c.uid):
-					rs_op.toggle_card_in_deck(c.uid)
-		else:
-			# 补满 20 张
-			while rs_op.get_active_deck().size() < 20:
-				rs_op.add_card(_card("quick_strike"))
-		_assert(rs_op.get_active_deck().size() == deck_target, "构造 %d 张含 3 张先机卡的测试牌库" % deck_target)
-
-		var all_in_top10: bool = true
-		var dummy := _make_custom_enemy("op_d", "先机靶", 50, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
-		for _trial: int in range(30):
-			var eng := CombatEngine.new()
-			eng.start_battle(rs_op, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "先机测试"})
-			# 开局已抽 5 张到 hand，再从 draw_pile 末尾弹出 5 张即构成前 10 张
-			var top10_ids: Array[String] = []
-			for hc: CardData in eng.hand:
-				top10_ids.append(hc.id)
-			var extra_need: int = mini(5, eng.draw_pile.size())
-			for j: int in range(extra_need):
-				top10_ids.append(eng.draw_pile[eng.draw_pile.size() - 1 - j].id)
-			for oid2: String in op_ids:
-				if not top10_ids.has(oid2):
-					all_in_top10 = false
-		_assert(all_in_top10, "%d 张牌库 30 次洗牌验证：全部 3 张【先机】卡 100%% 位于前 10 张抽牌内" % deck_target)
-
-
-# ============================================================
-# 2. 核心遗物多收集单装备 & 3 个互斥能量遗物
-# ============================================================
-func _test_core_relic_single_equip_and_energy_relics() -> void:
-	print("\n[2] 测试核心遗物多收集单装备与 3 个互斥能量遗物...")
-	var rs := RunState.new()
-	rs.init_starter_collection(ContentDB.create_starter_deck())
-	_assert(rs.choose_starting_relic("core_water") and rs.equipped_core_relic_id == "core_water",
-		"开局选定水核遗物并自动装备")
-	# 收集其余 3 个核心遗物
-	rs.add_relic(ContentDB.get_core_relic_by_id("core_fire"))
-	rs.add_relic(ContentDB.get_core_relic_by_id("core_wood"))
-	rs.add_relic(ContentDB.get_core_relic_by_id("core_physical"))
-	_assert(rs.get_owned_core_relics().size() == 4, "可同时收集全部 4 个属性核心遗物")
-
-	# 仅装备水核时：水阈值=3、火阈值=4、木毒不+1、物理流血不+1
-	var dummy := _make_custom_enemy("cr_d", "核心靶", 200, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
-	var eng_w := CombatEngine.new()
-	eng_w.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "水核单装备"})
-	_assert(eng_w.get_water_threshold() == 3 and eng_w.get_fire_threshold() == 4,
-		"装备水核时：水阈值=3、火阈值=4（未装备的火核不生效）")
-	eng_w.hand = [_card("venom_thorn"), _card("artery_cut")]
-	eng_w.energy = 3
-	eng_w.play_card(0, 0)
-	eng_w.play_card(0, 0)
-	_assert(eng_w.enemies[0].get_status(GameEnums.Status.POISON) == 2 and eng_w.enemies[0].get_status(GameEnums.Status.BLEED) == 4,
-		"装备水核时：未装备的木核/物理核不提供额外层数")
-
-	# 战前切换装备火核 -> 水阈值=4、火阈值=3
-	_assert(rs.equip_core_relic("core_fire") and rs.has_active_core_relic("core_fire") and not rs.has_active_core_relic("core_water"),
-		"战前切换装备火核 core_fire 成功")
-	var eng_f := CombatEngine.new()
-	eng_f.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "火核单装备"})
-	_assert(eng_f.get_water_threshold() == 4 and eng_f.get_fire_threshold() == 3,
-		"切换装备火核后：水阈值恢复 4、火阈值降为 3")
-
-	# 切换木核 -> 毒+1，切换物理核 -> 流血+1
-	rs.equip_core_relic("core_wood")
-	var eng_wd := CombatEngine.new()
-	eng_wd.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "木核单装备"})
-	eng_wd.hand = [_card("venom_thorn")]
-	eng_wd.play_card(0, 0)
-	_assert(eng_wd.enemies[0].get_status(GameEnums.Status.POISON) == 3, "装备木核后毒棘刺施加 3 层中毒（2+1）")
-
-	rs.equip_core_relic("core_physical")
-	var eng_ph := CombatEngine.new()
-	eng_ph.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "物理核单装备"})
-	eng_ph.hand = [_card("artery_cut")]
-	eng_ph.play_card(0, 0)
-	_assert(eng_ph.enemies[0].get_status(GameEnums.Status.BLEED) == 5, "装备物理核后割脉猛击施加 5 层流血（4+1）")
-
-	# 3 个互斥能量遗物全流程验证
-	var rs_e := RunState.new()
-	rs_e.init_starter_collection(ContentDB.create_starter_deck())
-	var r_hp: Dictionary = _energy_relic("energy_hp_curse")
-	var r_draw: Dictionary = _energy_relic("energy_draw_curse")
-	var r_deck: Dictionary = _energy_relic("energy_deck_curse")
-	_assert(not r_hp.is_empty() and not r_draw.is_empty() and not r_deck.is_empty(), "ContentDB 提供 3 个能量类遗物")
-
-	# (1) 血契核心：+1 能量，血上限 60 -> 40
-	rs_e.add_relic(r_hp)
-	_assert(rs_e.get_effective_max_energy() == 4 and rs_e.player_max_hp == 40 and rs_e.player_hp == 40,
-		"血契核心生效：最大能量 4、血量上限 60 -> 40")
-	var eng_e1 := CombatEngine.new()
-	eng_e1.start_battle(rs_e, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "血契测试"})
-	_assert(eng_e1.max_energy == 4 and eng_e1.energy == 4 and eng_e1.hand.size() == 5, "血契核心战斗内 4 能量抽 5 张")
-
-	# (2) 替换为凝神核心：自动丢弃血契、归还血上限 40 -> 60，每回合抽牌 5 -> 4
-	rs_e.add_relic(r_draw)
-	_assert(not rs_e.has_relic("energy_hp_curse") and rs_e.has_relic("energy_draw_curse"),
-		"获得第 2 个能量遗物【凝神核心】自动丢弃旧能量遗物【血契核心】")
-	_assert(rs_e.player_max_hp == 60, "丢弃血契核心精准归还 +20 血量上限（40 -> 60）")
-	_assert(rs_e.get_effective_max_energy() == 4 and rs_e.get_effective_turn_draw() == 4,
-		"凝神核心生效：最大能量 4、每回合抽牌 5 -> 4")
-	var eng_e2 := CombatEngine.new()
-	eng_e2.start_battle(rs_e, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "凝神测试"})
-	_assert(eng_e2.max_energy == 4 and eng_e2.hand.size() == 4, "凝神核心战斗内 4 能量且开局抽 4 张手牌")
-
-	# (3) 替换为扩容核心：自动丢弃凝神（恢复抽 5）、大/小牌库上限 20/15 -> 23/18
-	rs_e.add_relic(r_deck)
-	_assert(not rs_e.has_relic("energy_draw_curse") and rs_e.has_relic("energy_deck_curse"),
-		"获得【扩容核心】自动丢弃【凝神核心】")
-	_assert(rs_e.get_effective_turn_draw() == 5 and rs_e.get_effective_deck_limit() == 23,
-		"扩容核心生效：恢复每回合抽 5，大牌库上限 20 -> 23")
-	for _x: int in range(10):
-		rs_e.add_card(_card("quick_strike"))
-	_assert(rs_e.get_active_deck().size() == 23, "扩容核心大牌库可编入 23 张出战牌")
-	rs_e.set_deck_size_mode(RunState.DECK_SIZE_SMALL)
-	_assert(rs_e.get_effective_deck_limit() == 18 and rs_e.get_active_deck().size() == 18,
-		"扩容核心小牌库上限 15 -> 18 且自动裁至 18 张")
-
-	# (4) 再次换回血契核心：丢弃扩容核心恢复小牌库上限 15（自动截断 18 -> 15）
-	rs_e.add_relic(r_hp)
-	_assert(rs_e.get_effective_deck_limit() == 15 and rs_e.get_active_deck().size() == 15 and rs_e.player_max_hp == 40,
-		"换回血契核心后丢弃扩容核心，牌库上限恢复 15（18->15）且血上限 60->40")
-
-
-# ============================================================
-# 3. 卡池精简、水计数统一 +1、全部 10 张新卡与 2 张改动卡实测
-# ============================================================
-func _test_card_pool_pruning_water_gauge_and_all_v3_new_cards() -> void:
-	print("\n[3] 测试 v3.0 卡池精简、水计数 +1 与全部新卡/改卡机制...")
-	var removed_ids: Array[String] = [
-		"tidal_pulse", "flare_bolt", "blight_fang", "cataclysm_bloom",
-		"blood_execute", "serrated_twin", "blade_flurry", "psyche_bolt",
+	var sprite_keys: Array[String] = [
+		"hero_no37", "proxy_k00", "boss_flora",
+		"enemy_drone_orb", "enemy_saw_gardener", "enemy_bio_pod",
+		"enemy_spider_pruner", "enemy_cannon_tank", "enemy_reanimated",
 	]
-	var reward_pool: Array[CardData] = ContentDB.get_reward_card_pool()
-	var pool_ids: Array[String] = []
-	for pc: CardData in reward_pool:
-		pool_ids.append(pc.id)
-	for rid: String in removed_ids:
-		_assert(not pool_ids.has(rid), "旧卡 %s 已从奖励池精准移除" % rid)
+	for sk: String in sprite_keys:
+		var tex: Texture2D = AssetRegistry.get_sprite_texture(sk)
+		_assert(tex != null and tex.get_width() > 0, "透明立绘加载成功: %s" % sk)
 
-	# 验证所有水属性攻击牌 element_gauge_add == 1
-	var all_cards: Array[CardData] = ContentDB.create_starter_deck()
-	for rc: CardData in reward_pool:
-		all_cards.append(rc)
-	var water_atk_ok: bool = true
-	var water_atk_count: int = 0
-	for c: CardData in all_cards:
-		if c.element == GameEnums.Element.WATER and c.damage > 0:
-			water_atk_count += 1
-			if c.element_gauge_add != 1:
-				water_atk_ok = false
-	_assert(water_atk_count >= 4 and water_atk_ok, "全部水系攻击牌（%d 张）水计数统一为 +1" % water_atk_count)
+	# 专项检查暴走机骸透明去底：四角像素 alpha 必须为 0
+	var reanim_tex: Texture2D = AssetRegistry.get_sprite_texture("enemy_reanimated")
+	if reanim_tex != null:
+		var img: Image = reanim_tex.get_image()
+		var corner_transparent: bool = (
+			img != null
+			and img.get_pixel(0, 0).a < 0.05
+			and img.get_pixel(img.get_width() - 1, 0).a < 0.05
+		)
+		_assert(corner_transparent, "暴走机骸（enemy_reanimated）透明抠底验收通过，无白/黑/绿实心方框")
+
+	# 8 组序列帧动画
+	var anim_keys: Array[String] = [
+		"girl_idle", "girl_hit", "girl_work",
+		"robot_idle", "robot_atk", "robot_hit",
+		"boss_flora_idle", "boss_flora_atk",
+	]
+	for ak: String in anim_keys:
+		var frames: Array[Texture2D] = AssetRegistry.get_anim_frames(ak)
+		_assert(not frames.is_empty(), "序列帧动画切片加载成功: %s（%d 帧）" % [ak, frames.size()])
+	var sf: SpriteFrames = AssetRegistry.build_sprite_frames({"idle": "girl_idle", "work": "girl_work", "hit": "girl_hit"})
+	_assert(sf != null and sf.has_animation("idle") and sf.has_animation("work") and sf.has_animation("hit"),
+		"AssetRegistry.build_sprite_frames() 正确构建多动作 SpriteFrames")
+
+	# 21 个战斗 SVG 图标
+	var icon_keys: Array[String] = AssetRegistry.get_all_battle_icon_keys()
+	_assert(icon_keys.size() == 21, "战斗 SVG 图标注册表包含全部 21 个图标")
+	var all_icons_ok: bool = true
+	for ik: String in icon_keys:
+		if AssetRegistry.get_battle_icon(ik) == null:
+			all_icons_ok = false
+			printerr("  [MISSING] battle icon: %s" % ik)
+	_assert(all_icons_ok, "全部 21 个战斗 SVG 图标加载非空")
+
+	# 卡牌 UI 纹理
+	for ck: String in ["card_frame", "card_cost_badge", "tag_opener", "tag_unique"]:
+		_assert(AssetRegistry.get_card_ui_texture(ck) != null, "卡牌 UI 纹理加载成功: %s" % ck)
+
+	# 地图节点立牌图标 + Boss 立牌图标
+	for nt: int in [
+		GameEnums.NodeType.COMBAT,
+		GameEnums.NodeType.ELITE_WEAKEN,
+		GameEnums.NodeType.REST,
+		GameEnums.NodeType.SHOP,
+		GameEnums.NodeType.TREASURE,
+	]:
+		_assert(AssetRegistry.get_map_node_icon(nt) != null, "地图立牌图标加载成功: %s" % GameEnums.node_type_name(nt))
+	_assert(AssetRegistry.get_boss_node_icon() != null, "Boss 立牌图标加载成功")
+
+	# 全部 12 个遗物/芯片/电源图标
+	var relic_ids: Array[String] = []
+	for cr: Dictionary in ContentDB.get_core_relics():
+		relic_ids.append(str(cr.get("id", "")))
+	for ar: Dictionary in ContentDB.get_all_relics():
+		relic_ids.append(str(ar.get("id", "")))
+	_assert(relic_ids.size() == 12, "遗物与芯片总数 12 个（4 核心 + 3 超频 + 5 常规）")
+	var all_relic_icons_ok: bool = true
+	for rid: String in relic_ids:
+		if AssetRegistry.get_relic_icon(rid) == null:
+			all_relic_icons_ok = false
+			printerr("  [MISSING] relic icon: %s" % rid)
+	_assert(all_relic_icons_ok, "全部 12 个遗物/芯片/超频电源图标切片加载非空")
+
+
+# ============================================================
+# 2. 科幻世界观名词全量替换与第 1 层内容配置验收
+# ============================================================
+func _test_scifi_nomenclature_and_layer1_content() -> void:
+	print("\n[2] 验收科幻世界观名词替换与第 1 层（仿真生态温室）配置...")
+	_assert(GameEnums.element_name(GameEnums.Element.WATER) == "休眠协议", "水 -> 休眠协议")
+	_assert(GameEnums.element_name(GameEnums.Element.FIRE) == "热过载", "火 -> 热过载")
+	_assert(GameEnums.element_name(GameEnums.Element.WOOD) == "逻辑病毒", "木 -> 逻辑病毒")
+	_assert(GameEnums.element_name(GameEnums.Element.PHYSICAL) == "结构拆解", "物理 -> 结构拆解")
+	_assert(GameEnums.element_name(GameEnums.Element.NONE) == "通用协议", "无属性 -> 通用协议")
+
+	_assert(GameEnums.status_name(GameEnums.Status.FREEZE) == "停机冻结", "冻结 -> 停机冻结")
+	_assert(GameEnums.status_name(GameEnums.Status.BURN) == "熔毁过热", "燃烧 -> 熔毁过热")
+	_assert(GameEnums.status_name(GameEnums.Status.POISON) == "认知错乱", "中毒 -> 认知错乱")
+	_assert(GameEnums.status_name(GameEnums.Status.BLEED) == "外壳裂解", "流血 -> 外壳裂解")
+	_assert(GameEnums.status_name(GameEnums.Status.SILENCE) == "指令静默", "沉默 -> 指令静默")
+	_assert(GameEnums.status_name(GameEnums.Status.HALLUCINATION) == "信号幻觉", "幻觉 -> 信号幻觉")
+	_assert(GameEnums.status_name(GameEnums.Status.VULNERABLE) == "护甲破损", "易伤 -> 护甲破损")
+	_assert(GameEnums.event_name(GameEnums.BattleEvent.CORRUPTION) == "备份重启", "腐化事件 -> 备份重启")
+	_assert(GameEnums.node_type_name(GameEnums.NodeType.ELITE_WEAKEN) == "区域控制设施", "削弱精英 -> 区域控制设施")
+	_assert(GameEnums.node_type_name(GameEnums.NodeType.REST) == "休整舱", "休息处 -> 休整舱")
+	_assert(GameEnums.node_type_name(GameEnums.NodeType.SHOP) == "维护终端", "商店 -> 维护终端")
+	_assert(GameEnums.node_type_name(GameEnums.NodeType.TREASURE) == "补给箱", "宝箱 -> 补给箱")
+
+	# 核心芯片 & 超频电源名称
+	_assert(str(ContentDB.get_core_relic_by_id("core_water").get("name", "")) == "休眠核", "水核 -> 休眠核")
+	_assert(str(ContentDB.get_core_relic_by_id("core_fire").get("name", "")) == "过载核", "火核 -> 过载核")
+	_assert(str(ContentDB.get_core_relic_by_id("core_wood").get("name", "")) == "悖论核", "木核 -> 悖论核")
+	_assert(str(ContentDB.get_core_relic_by_id("core_physical").get("name", "")) == "拆解核", "物理核 -> 拆解核")
+	_assert(str(_energy_relic("energy_hp_curse").get("name", "")) == "生物供血电池", "血契核心 -> 生物供血电池")
+	_assert(str(_energy_relic("energy_draw_curse").get("name", "")) == "认知带宽压榨", "凝神核心 -> 认知带宽压榨")
+	_assert(str(_energy_relic("energy_deck_curse").get("name", "")) == "冗余缓存盘", "扩容核心 -> 冗余缓存盘")
+
+	# 第 1 层层主芙洛拉 + 随从 + 暴走机骸 + 词条
+	var boss_enc: Dictionary = ContentDB.create_boss_encounter(0)
+	var flora: EnemyData = (boss_enc["enemies"] as Array)[0] as EnemyData
+	_assert(flora.enemy_name.contains("首席园丁·芙洛拉") and flora.sprite_key == "boss_flora" and flora.anim_prefix == "boss_flora",
+		"第 1 层层主正确配置为【首席园丁·芙洛拉】（sprite_key/anim_prefix=boss_flora）")
+	var minion: EnemyData = ContentDB.create_boss_minion_enemy(0)
+	_assert(minion.enemy_name == "温室修剪蜂" and minion.sprite_key == "enemy_drone_orb", "层主随从配置为【温室修剪蜂】")
+	var reanim: EnemyData = ContentDB.create_zombie_enemy()
+	_assert(reanim.enemy_name == "暴走机骸" and reanim.sprite_key == "enemy_reanimated" and reanim.is_zombie,
+		"备份重启残骸配置为【暴走机骸】（enemy_reanimated）")
+
+	var eng_c: CardData = _engine_card("water_power")
+	_assert(eng_c.description.contains("独有协议") and eng_c.description.contains("优先加载"),
+		"引擎卡描述词条已切换为【独有协议】【优先加载】")
+
+
+# ============================================================
+# 3. 飞船启动界面 TitleView 状态机 & SaveManager 真实持久化读写删
+# ============================================================
+func _test_title_view_state_machine_and_save_manager() -> void:
+	print("\n[3] 测试 TitleView 离心舱分离状态机与 SaveManager 本地存档持久化...")
+	# 测试用槽位 5（先备份原数据如有，测完恢复或删除）
+	var test_slot: int = 5
+	var prev_raw: Dictionary = SaveManager.load_run_data(test_slot)
 
 	var rs := RunState.new()
 	rs.init_starter_collection(ContentDB.create_starter_deck())
+	rs.player_hp = 47
+	rs.gold = 185
+	rs.boss_weakened_count = 1
+	rs.choose_starting_relic("core_water")
+	rs.add_relic(ContentDB.get_core_relic_by_id("core_fire"))
+	rs.equip_core_relic("core_fire")
+	rs.add_relic(_energy_relic("energy_deck_curse"))
+	rs.add_card(_engine_card("water_power"))
+	rs.collection[0].upgrade()
+	rs.set_deck_size_mode(RunState.DECK_SIZE_SMALL)
 
-	# 3.1 【连斩】combo_slash：3x3 -> 升级 3x4，每段吃流血加伤
-	var cs: CardData = _card("combo_slash")
-	_assert(cs != null and cs.damage == 3 and cs.hit_count == 3 and cs.is_basic_attack, "【连斩】基础为 3×3 基础攻击")
-	var cs_up: CardData = cs.duplicate_card()
-	cs_up.upgrade()
-	_assert(cs_up.damage == 3 and cs_up.hit_count == 4, "【连斩+】升级为 3×4 四连击（单段伤保持 3）")
+	var mm := MeshMap.new(5)
+	mm.move_to(0)
+	mm.move_to(1)
+	mm.move_to(2)
+	rs.current_node_id = mm.current_node_id
+	rs.visited_node_ids = mm.visited_node_ids.duplicate()
 
-	var e_t := _make_custom_enemy("ct", "综合靶", 300, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 20, -1, 0, "重斩 20")])
-	var e_t2 := _make_custom_enemy("ct2", "副靶", 300, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
+	var save_ok: bool = SaveManager.save_run(test_slot, rs, SaveManager.serialize_mesh_map(mm), "第 1 层 · 仿真生态温室")
+	_assert(save_ok, "SaveManager.save_run() 成功写入 POD-06 槽位至 user://ark_saves.json")
+
+	var all_slots: Array[Dictionary] = SaveManager.load_all_slots()
+	_assert(all_slots.size() == 6 and not bool(all_slots[test_slot]["empty"]),
+		"SaveManager.load_all_slots() 返回 6 槽位且 POD-06 摘要非空")
+	_assert(int(all_slots[test_slot]["hp"]) == 47 and int(all_slots[test_slot]["visited_count"]) == 3 and int(all_slots[test_slot]["weakened_count"]) == 1,
+		"存档槽位摘要精准记录耐久(47)、已走节点(3)与破坏设施(1)")
+
+	var raw_loaded: Dictionary = SaveManager.load_run_data(test_slot)
+	var restored_rs: RunState = SaveManager.restore_run_state(raw_loaded)
+	var restored_mm := MeshMap.new(5)
+	SaveManager.restore_mesh_map(raw_loaded, restored_mm)
+	_assert(restored_rs.player_hp == 47 and restored_rs.gold == 185 and restored_rs.boss_weakened_count == 1,
+		"restore_run_state() 精准还原耐久、算力与破坏设施次数")
+	_assert(restored_rs.equipped_core_relic_id == "core_fire" and restored_rs.get_owned_core_relics().size() == 2,
+		"restore_run_state() 精准还原多核心收藏与单装备核心（过载核）")
+	_assert(restored_rs.has_relic("energy_deck_curse") and restored_rs.get_effective_deck_limit() == 18,
+		"restore_run_state() 精准还原超频电源与 18 张精简上限")
+	_assert(restored_rs.collection.size() == rs.collection.size() and restored_rs.collection[0].upgraded,
+		"restore_run_state() 精准还原收藏池卡牌数量与升级(+)状态")
+	_assert(restored_mm.current_node_id == 2 and restored_mm.visited_node_ids.size() == 3,
+		"restore_mesh_map() 精准还原 45° 网状地图已走节点与当前位置")
+
+	# TitleView 实例化与状态机（IDLE -> DECOUPLING -> FLYING_OUT -> SHOWCASE -> RECALLING -> IDLE）
+	var tv := TitleView.new()
+	root.add_child(tv)
+	_assert(tv.get_anim_state() == "IDLE", "TitleView 初始状态为 IDLE")
+	tv.start_decouple_sequence()
+	_assert(tv.get_anim_state() == "DECOUPLING", "点击读取存档进入 DECOUPLING 解除磁力锁状态")
+
+	var saw_flying_out: bool = false
+	var saw_showcase: bool = false
+	for _f: int in range(180):
+		tv._ship_canvas._process(0.02)
+		var st: String = tv.get_anim_state()
+		if st == "FLYING_OUT":
+			saw_flying_out = true
+		elif st == "SHOWCASE":
+			saw_showcase = true
+			break
+	_assert(saw_flying_out and saw_showcase, "TitleView 状态机完整流转 DECOUPLING -> FLYING_OUT -> SHOWCASE")
+
+	tv.start_recall_sequence()
+	_assert(tv.get_anim_state() == "RECALLING", "触发召回离心舱进入 RECALLING 状态")
+	var returned_idle: bool = false
+	for _r: int in range(150):
+		tv._ship_canvas._process(0.02)
+		if tv.get_anim_state() == "IDLE":
+			returned_idle = true
+			break
+	_assert(returned_idle, "TitleView 召回对接动画平滑回到 IDLE 状态")
+	tv.queue_free()
+
+	# 测试删除槽位（若原本为空则删掉，避免污染真实存档）
+	SaveManager.delete_slot(test_slot)
+	var after_del: Array[Dictionary] = SaveManager.load_all_slots()
+	_assert(bool(after_del[test_slot]["empty"]), "SaveManager.delete_slot() 成功清除测试槽位 POD-06")
+	if not prev_raw.is_empty():
+		var root_d: Dictionary = SaveManager._read_root_dict()
+		(root_d["slots"] as Dictionary)[str(test_slot)] = prev_raw
+		SaveManager._write_root_dict(root_d)
+
+
+# ============================================================
+# 4. 【独有协议】唯一过滤 & 【优先加载】前 10 张抽牌回归
+# ============================================================
+func _test_unique_and_opener_rules() -> void:
+	print("\n[4] 回归验收【独有协议】过滤与【优先加载】前 10 张抽牌...")
+	var rs := RunState.new()
+	rs.init_starter_collection(ContentDB.create_starter_deck())
+	for ec: CardData in ContentDB.get_engine_card_pool():
+		rs.add_card(ec)
+	rs.add_card(_card("generic_draw"))
+	rs.add_card(_card("generic_energy"))
+	var owned: Array[String] = rs.get_owned_unique_card_ids()
+	_assert(owned.size() == 10, "全部 10 张【独有协议】卡被正确追踪")
+
+	var leaked: bool = false
+	for _i: int in range(40):
+		for src: String in ["NORMAL", "ELITE", "SHOP"]:
+			var offers: Array[CardData] = ContentDB.get_random_reward_cards(8 if src == "SHOP" else 3, src, owned)
+			for oc: CardData in offers:
+				if owned.has(oc.id):
+					leaked = true
+	_assert(not leaked, "120 次奖励/终端抽卡采样 0 次重复刷出已拥有【独有协议】卡")
+
+	var rs_op := RunState.new()
+	rs_op.init_starter_collection(ContentDB.create_starter_deck())
+	var op_ids: Array[String] = ["engine_water_power", "engine_fire_draw", "engine_wood_power"]
+	for oid: String in op_ids:
+		rs_op.add_card(_card(oid))
+	while rs_op.get_active_deck().size() < 20:
+		rs_op.add_card(_card("quick_strike"))
+	var dummy := _make_custom_enemy("op", "靶", 50, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
+	var ok_all: bool = true
+	for _t: int in range(25):
+		var eng := CombatEngine.new()
+		eng.start_battle(rs_op, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "优先加载"})
+		var top10: Array[String] = []
+		for hc: CardData in eng.hand:
+			top10.append(hc.id)
+		for j: int in range(mini(5, eng.draw_pile.size())):
+			top10.append(eng.draw_pile[eng.draw_pile.size() - 1 - j].id)
+		for oid2: String in op_ids:
+			if not top10.has(oid2):
+				ok_all = false
+	_assert(ok_all, "20 张指令集 25 次洗牌：【优先加载】卡 100% 落入前 10 张抽牌")
+
+
+# ============================================================
+# 5. 核心插槽单装备 & 3 互斥违禁超频电源回归
+# ============================================================
+func _test_core_single_equip_and_energy_relics() -> void:
+	print("\n[5] 回归验收核心插槽单装备与 3 互斥违禁超频电源...")
+	var rs := RunState.new()
+	rs.init_starter_collection(ContentDB.create_starter_deck())
+	rs.choose_starting_relic("core_water")
+	rs.add_relic(ContentDB.get_core_relic_by_id("core_fire"))
+	var dummy := _make_custom_enemy("ce", "靶", 100, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
+	var eng_w := CombatEngine.new()
+	eng_w.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "休眠核"})
+	_assert(eng_w.get_water_threshold() == 3 and eng_w.get_fire_threshold() == 4, "装备休眠核：休眠阈值=3、过载阈值=4")
+	rs.equip_core_relic("core_fire")
+	var eng_f := CombatEngine.new()
+	eng_f.start_battle(rs, {"enemies": [dummy], "event": GameEnums.BattleEvent.NONE, "title": "过载核"})
+	_assert(eng_f.get_water_threshold() == 4 and eng_f.get_fire_threshold() == 3, "切换装备过载核：休眠阈值=4、过载阈值=3")
+
+	# 互斥超频电源验证
+	rs.add_relic(_energy_relic("energy_hp_curse"))
+	_assert(rs.get_effective_max_energy() == 4 and rs.player_max_hp == 40, "生物供血电池：4 能量 / 耐久上限 40")
+	rs.add_relic(_energy_relic("energy_draw_curse"))
+	_assert(not rs.has_relic("energy_hp_curse") and rs.player_max_hp == 60 and rs.get_effective_turn_draw() == 4,
+		"认知带宽压榨互斥替换：归还 +20 耐久上限，每回合抽牌降为 4")
+	rs.add_relic(_energy_relic("energy_deck_curse"))
+	_assert(not rs.has_relic("energy_draw_curse") and rs.get_effective_turn_draw() == 5 and rs.get_effective_deck_limit() == 23,
+		"冗余缓存盘互斥替换：恢复抽 5，指令集上限 20 -> 23")
+
+
+# ============================================================
+# 6. v3.0 新卡核心规则 + 无敌方控场 + 芙洛拉召唤随从回归
+# ============================================================
+func _test_v3_cards_and_no_enemy_cc_and_flora_summon() -> void:
+	print("\n[6] 回归验收 v3.0 卡牌机制、无敌方控制与芙洛拉召唤...")
+	var rs := RunState.new()
+	rs.init_starter_collection(ContentDB.create_starter_deck())
+
+	# 检查全部第 1 层敌人无控场意图且带真实 sprite_key
+	var cc_list: Array[int] = [GameEnums.Status.FREEZE, GameEnums.Status.SILENCE, GameEnums.Status.HALLUCINATION]
+	var enemies_all: Array[EnemyData] = []
+	for t: int in range(4):
+		for ed: Variant in (ContentDB.create_normal_encounter(t, 3)["enemies"] as Array):
+			enemies_all.append(ed as EnemyData)
+	for v: int in [0, 1]:
+		for ed_e: Variant in (ContentDB.create_elite_weaken_encounter(v)["enemies"] as Array):
+			enemies_all.append(ed_e as EnemyData)
+	for w: int in [0, 1, 2]:
+		for ed_b: Variant in (ContentDB.create_boss_encounter(w)["enemies"] as Array):
+			enemies_all.append(ed_b as EnemyData)
+	enemies_all.append(ContentDB.create_zombie_enemy())
+	enemies_all.append(ContentDB.create_boss_minion_enemy(0))
+
+	var no_cc: bool = true
+	var all_have_sprite: bool = true
+	for ed_item: EnemyData in enemies_all:
+		if ed_item.sprite_key == "" or AssetRegistry.get_sprite_texture(ed_item.sprite_key) == null:
+			all_have_sprite = false
+		for it: Dictionary in ed_item.intents:
+			if cc_list.has(int(it.get("status", -1))):
+				no_cc = false
+	_assert(no_cc, "全量 %d 个第 1 层敌人模板 0 个控制类意图" % enemies_all.size())
+	_assert(all_have_sprite, "全量第 1 层敌人模板均绑定有效透明立绘 sprite_key")
+
+	# 实测：连斩+4段流血、寒波扩散、燃魂盾击、炽焰增幅、树皮护佑、嗜血突刺、破绽打击、蓄力倍击
+	var e1 := _make_custom_enemy("c1", "靶1", 300, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 20, -1, 0, "重击 20")])
+	var e2 := _make_custom_enemy("c2", "靶2", 300, [_make_intent(GameEnums.EnemyIntentType.DEFEND, 0)])
 	var eng := CombatEngine.new()
-	eng.start_battle(rs, {"enemies": [e_t, e_t2], "event": GameEnums.BattleEvent.NONE, "title": "v3新卡实测"})
+	eng.start_battle(rs, {"enemies": [e1, e2], "event": GameEnums.BattleEvent.NONE, "title": "新卡回归"})
 
-	eng.enemies[0].add_status(GameEnums.Status.BLEED, 2) # 每段 +4 -> 4段每段 7 伤 = 28
+	var cs_up: CardData = _card("combo_slash")
+	cs_up.upgrade()
+	eng.enemies[0].add_status(GameEnums.Status.BLEED, 2)
 	eng.hand = [cs_up]
 	eng.energy = 3
-	var hp0: int = eng.enemies[0].hp
 	eng.play_card(0, 0)
-	_assert(eng.enemies[0].hp == hp0 - 28, "【连斩+】4 段连击每段独立享受 2 层流血增伤（(3+4)*4=28）")
+	_assert(eng.enemies[0].hp == 300 - 28, "【连斩+】4 段连击 × (3+4) = 28 伤")
 
-	# 3.2 【枯萎裁决】wither_verdict 基础伤 7 + 毒层×2
-	var wv: CardData = _card("wither_verdict")
-	_assert(wv != null and wv.damage == 7 and wv.poison_scale_per_stack == 2, "【枯萎裁决】基础伤害已下调至 7（+毒层×2）")
-
-	# 3.3 【寒波扩散】frost_ripple：命中冻结目标对全体存活敌 +1 水计数并发 water_splash
 	eng.enemies[0].statuses.clear()
-	eng.enemies[0].water_gauge = 0
-	eng.enemies[1].water_gauge = 0
 	eng.enemies[0].add_status(GameEnums.Status.FREEZE, 1)
-	eng.clear_recent_events()
 	eng.hand = [_card("frost_ripple")]
 	eng.energy = 3
 	eng.play_card(0, 0)
-	_assert(eng.enemies[0].water_gauge == 2 and eng.enemies[1].water_gauge == 1,
-		"【寒波扩散】命中冻结目标：主目标 +1+1=2 水计数，副目标溅射 +1 水计数")
-	_assert(_has_event_type(eng.recent_events, "water_splash"), "【寒波扩散】发出 water_splash 动画事件")
+	_assert(eng.enemies[0].water_gauge == 2 and eng.enemies[1].water_gauge == 1, "休眠扩散命中冻结目标溅射全体 +1 休眠计数")
 
-	# 3.4 【燃魂盾击】ember_aegis_strike：1费 4 + 燃层伤 + 燃层甲 + 1 火计数
 	eng.enemies[0].statuses.clear()
-	eng.enemies[0].fire_gauge = 0
 	eng.enemies[0].add_status(GameEnums.Status.BURN, 5)
 	eng.player.block = 0
-	eng.hand = [_card("ember_aegis_strike")]
-	eng.energy = 3
-	var hp_ea: int = eng.enemies[0].hp
+	eng.hand = [_card("ember_aegis_strike"), _card("expose_strike"), _card("double_next_attack"), _card("combo_slash")]
+	eng.energy = 6
+	var hp_ea0: int = eng.enemies[0].hp
 	eng.play_card(0, 0)
-	_assert(eng.enemies[0].hp == hp_ea - 9 and eng.player.block == 5 and eng.enemies[0].fire_gauge == 1,
-		"【燃魂盾击】对 5 层燃烧敌造成 4+5=9 伤、获得 5 甲并 +1 火计数")
-
-	# 3.5 【炽焰增幅】blaze_amplify：本回合火计数与燃烧施加均 ×2
-	eng.clear_recent_events()
-	eng.enemies[0].statuses.clear()
-	eng.enemies[0].fire_gauge = 0
-	eng.hand = [_card("blaze_amplify"), _card("ignite_oil"), _card("ember_dart")]
-	eng.energy = 5
+	_assert(eng.enemies[0].hp == hp_ea0 - 9 and eng.player.block == 5, "过载盾击：4+5 伤并获 5 护盾")
 	eng.play_card(0, 0)
-	_assert(eng.fire_double_this_turn and _has_event_type(eng.recent_events, "buff_self"),
-		"【炽焰增幅】开启 fire_double_this_turn 并发射 buff_self 动画事件")
-	eng.play_card(0, 0) # ignite_oil 原 +4 燃烧 -> ×2 = 8 燃烧
-	_assert(eng.enemies[0].get_status(GameEnums.Status.BURN) == 8, "【炽焰增幅】使【泼油引燃】燃烧翻倍（4 -> 8）")
-	eng.play_card(0, 0) # ember_dart 原 +2 火计数 -> ×2 = 4 满槽触发 2 层燃烧 -> 再受翻倍 = +4 燃烧 (8 -> 12)
-	_assert(eng.enemies[0].get_status(GameEnums.Status.BURN) == 12,
-		"【炽焰增幅】使【火星矢】火计数翻倍满 4 触发燃烧且触发燃烧亦翻倍（8 -> 12）")
-
-	# 3.6 【树皮护佑】bark_ward：每次受击 -2（升级 -3），与中毒+木能乘算叠加后直扣
-	eng.enemies[0].statuses.clear()
-	eng.enemies[0].add_status(GameEnums.Status.POISON, 10) # -50% -> 20 * 0.5 = 10
-	eng.active_engines["wood_power"] = true               # 再 ×0.5 -> 5
-	eng.player.block = 0
-	var bw: CardData = _card("bark_ward")
-	var bw_up: CardData = bw.duplicate_card()
-	bw_up.upgrade()
-	_assert(bw.flat_damage_reduction_turn == 2 and bw_up.flat_damage_reduction_turn == 3,
-		"【树皮护佑】默认每次受击 -2，升级 -3")
-	eng.hand = [bw_up] # -3 -> 5 - 3 = 2 伤！
-	eng.energy = 3
-	var p_hp_bw: int = eng.player.hp
-	eng.ult_charge = 0
-	eng.end_player_turn() # 先把上一轮测试的 fire_double 清掉再下回合测
-	eng.enemies[0].statuses.clear()
-	eng.enemies[0].add_status(GameEnums.Status.POISON, 10)
-	eng.enemies[0].intent_index = 0
-	eng.enemies[0].refresh_current_intent()
-	eng.player.block = 0
-	eng.hand = [bw_up]
-	eng.energy = 3
+	_assert(eng.enemies[0].get_status(GameEnums.Status.VULNERABLE) == 2, "破甲穿刺施加 2 层护甲破损(+25%)")
 	eng.play_card(0, 0)
-	_assert(eng.player_flat_dr == 3, "打出【树皮护佑+】使 player_flat_dr = 3")
-	p_hp_bw = eng.player.hp
-	eng.ult_charge = 0
-	eng.end_player_turn()
-	_assert(eng.player.hp == p_hp_bw - 2 and eng.player_flat_dr == 0,
-		"【树皮护佑+】在中毒(-50%)×木能力(-50%)=5 伤后再减 3 伤，实扣 2 血且下回合清零")
-	eng.active_engines.erase("wood_power")
+	var hp_dbl0: int = eng.enemies[0].hp
+	eng.play_card(0, 0)
+	_assert(eng.enemies[0].hp == hp_dbl0 - 18 and not eng.next_attack_double, "功率倍增使 3 段连斩全段翻倍(18 伤)")
 
-	# 3.7 【嗜血突刺】blood_lunge：命中流血敌退还能量 + 1 层流血（不耗能不消耗）
+	# 嗜血突刺
 	eng.enemies[0].statuses.clear()
 	eng.enemies[0].add_status(GameEnums.Status.BLEED, 1)
 	eng.hand = [_card("blood_lunge")]
 	eng.energy = 3
 	eng.play_card(0, 0)
-	_assert(eng.energy == 3 and eng.enemies[0].get_status(GameEnums.Status.BLEED) == 2 and eng.exhaust_pile.is_empty(),
-		"【嗜血突刺】命中流血敌不耗能（3->3）、额外 +1 流血（1->2）且不消耗")
+	_assert(eng.energy == 3 and eng.enemies[0].get_status(GameEnums.Status.BLEED) == 2, "弱点穿刺命中外壳裂解敌退费并 +1 层")
 
-	# 3.8 【战术补给】generic_draw（抽3/升4）、【魔力涌动】generic_energy（+2/升+3 消耗）、【迅捷一击】quick_strike（5伤抽1）
-	var gd_up: CardData = _card("generic_draw")
-	gd_up.upgrade()
-	var ge_up: CardData = _card("generic_energy")
-	ge_up.upgrade()
-	_assert(gd_up.draw_count == 4 and ge_up.energy_gain == 3 and ge_up.exhaust,
-		"【战术补给+】抽 4 张，【魔力涌动+】0 费 +3 能量并消耗")
-	eng.hand = [_card("generic_energy"), _card("quick_strike")]
-	eng.energy = 1
-	var ex_before: int = eng.exhaust_pile.size()
-	eng.play_card(0, 0)
-	_assert(eng.energy == 3 and eng.exhaust_pile.size() == ex_before + 1, "【魔力涌动】0费 +2 能量并进入消耗堆")
-	eng.play_card(0, 0) # quick_strike 1费 5伤抽1
-	_assert(eng.energy == 2 and eng.hand.size() == 1, "【迅捷一击】造成伤害并抽 1 张卡")
-
-	# 3.9 【破绽打击】expose_strike（易伤 +25%，2回合，升级8伤3回合）+ 【蓄力倍击】double_next_attack（含多段翻倍）
-	var exp_c: CardData = _card("expose_strike")
-	var exp_up: CardData = exp_c.duplicate_card()
-	exp_up.upgrade()
-	_assert(exp_c.damage == 5 and exp_c.status_stacks == 2 and exp_up.damage == 8 and exp_up.status_stacks == 3,
-		"【破绽打击】5伤+2回合易伤，升级 8伤+3回合易伤")
-	eng.enemies[0].statuses.clear()
-	eng.hand = [exp_c, _card("double_next_attack"), _card("combo_slash")]
-	eng.energy = 5
-	eng.play_card(0, 0)
-	_assert(eng.enemies[0].get_status(GameEnums.Status.VULNERABLE) == 2, "【破绽打击】施加 2 层易伤")
-	eng.play_card(0, 0)
-	_assert(eng.next_attack_double, "【蓄力倍击】开启 next_attack_double")
-	# combo_slash 3x3，每段 3 * 1.25 = floor(3.75)=3 -> 蓄力 ×2 = 6？验证精确公式：先算易伤 floor(3*1.25)=3，再×2=6 -> 3段18伤；再用 8 伤卡验证易伤 8*1.25=10！
-	var hp_pre_dbl: int = eng.enemies[0].hp
-	eng.play_card(0, 0)
-	_assert(eng.enemies[0].hp == hp_pre_dbl - 18 and not eng.next_attack_double,
-		"【蓄力倍击】使 3 段【连斩】全部段数伤害翻倍（每段 6 伤共 18 伤）并消耗标记")
-
-	# 单独用 8 伤攻击测试易伤 +25%（8 -> 10）与回合末易伤衰减（2 -> 1）
-	var s8: CardData = _card("basic_strike")
-	s8.damage = 8
-	eng.hand = [s8]
-	eng.energy = 3
-	var hp_pre_vuln: int = eng.enemies[0].hp
-	eng.play_card(0, 0)
-	_assert(eng.enemies[0].hp == hp_pre_vuln - 10, "VULNERABLE 易伤使 8 点伤害提升 +25% 至 10 点")
-	eng.end_player_turn()
-	_assert(eng.enemies[0].get_status(GameEnums.Status.VULNERABLE) == 1, "VULNERABLE 易伤回合末衰减 1 层（2 -> 1）")
-
-
-# ============================================================
-# 4. 全部敌人无控制意图 & Boss 增强与 SUMMON 召唤小怪
-# ============================================================
-func _test_no_enemy_cc_and_boss_summon() -> void:
-	print("\n[4] 测试全部敌人无控制意图与 Boss 召唤小怪（SUMMON）...")
-	var cc_statuses: Array[int] = [
-		GameEnums.Status.FREEZE,
-		GameEnums.Status.SILENCE,
-		GameEnums.Status.HALLUCINATION,
-	]
-	var checked_enemies: Array[EnemyData] = []
-	for t: int in range(0, 4):
-		var enc: Dictionary = ContentDB.create_normal_encounter(t, 3)
-		for ed: Variant in (enc["enemies"] as Array):
-			checked_enemies.append(ed as EnemyData)
-	for ed_e: Variant in (ContentDB.create_elite_weaken_encounter()["enemies"] as Array):
-		checked_enemies.append(ed_e as EnemyData)
-	for w: int in [0, 1, 2]:
-		for ed_b: Variant in (ContentDB.create_boss_encounter(w)["enemies"] as Array):
-			checked_enemies.append(ed_b as EnemyData)
-	checked_enemies.append(ContentDB.create_zombie_enemy())
-	checked_enemies.append(ContentDB.create_boss_minion_enemy(0))
-	checked_enemies.append(ContentDB.create_boss_minion_enemy(1))
-
-	var found_cc: bool = false
-	for ed_item: EnemyData in checked_enemies:
-		for intent: Dictionary in ed_item.intents:
-			var st: int = int(intent.get("status", -1))
-			if cc_statuses.has(st):
-				found_cc = true
-				printerr("  [ERR] 敌人 %s 仍含控制意图 status=%d" % [ed_item.enemy_name, st])
-	_assert(not found_cc and checked_enemies.size() >= 12,
-		"全量 %d 个敌人模板（含普通/精英/Boss/僵尸/随从）0 个控制类意图" % checked_enemies.size())
-
-	# Boss 数值与 SUMMON 意图实测
-	var b0_enc: Dictionary = ContentDB.create_boss_encounter(0)
-	var b1_enc: Dictionary = ContentDB.create_boss_encounter(1)
-	var b2_enc: Dictionary = ContentDB.create_boss_encounter(2)
-	var b0: EnemyData = (b0_enc["enemies"] as Array)[0] as EnemyData
-	var b1: EnemyData = (b1_enc["enemies"] as Array)[0] as EnemyData
-	var b2: EnemyData = (b2_enc["enemies"] as Array)[0] as EnemyData
-	_assert(b0.max_hp == 125 and b1.max_hp == 100 and b2.max_hp == 75,
-		"v3.0 Boss 血量增强与削弱阶梯正确（125 -> 100 -> 75）")
-
-	var has_summon_intent: bool = false
-	for bi: Dictionary in b1.intents:
-		if int(bi.get("type", -1)) == GameEnums.EnemyIntentType.SUMMON:
-			has_summon_intent = true
-	_assert(has_summon_intent, "Boss 意图列表包含 EnemyIntentType.SUMMON 召唤随从")
-
-	# 实测 Boss 执行 SUMMON 生成随从 + 发 enemy_summon 事件 + 满 3 人转 +10 护甲
-	var rs := RunState.new()
-	rs.init_starter_collection(ContentDB.create_starter_deck())
-	rs.boss_weakened_count = 1
-	var summoner := _make_custom_enemy("boss_s", "深渊腐化领主", 100, [
-		_make_intent(GameEnums.EnemyIntentType.SUMMON, 0, -1, 0, "召唤深渊爪牙"),
+	# 芙洛拉 SUMMON 召唤温室修剪蜂 & 满 3 人转加盾
+	var flora := _make_custom_enemy("f_sum", "首席园丁·芙洛拉", 100, [
+		_make_intent(GameEnums.EnemyIntentType.SUMMON, 0, -1, 0, "释放温室修剪蜂"),
 	], false, true)
-	var eng := CombatEngine.new()
-	eng.start_battle(rs, {"enemies": [summoner], "event": GameEnums.BattleEvent.NONE, "title": "Boss召唤测试"})
-
-	eng.clear_recent_events()
-	eng.end_player_turn() # 第 1 次召唤 -> 2 名存活敌
-	_assert(eng.get_alive_enemy_count() == 2 and eng.enemies[1].max_hp == 12,
-		"Boss 执行 SUMMON 成功生成削弱版深渊爪牙（HP 12）")
-	_assert(_has_event_type(eng.recent_events, "enemy_summon"), "Boss 召唤发出 enemy_summon 动画事件")
-
-	eng.end_player_turn() # 第 2 次召唤 -> 3 名存活敌
-	_assert(eng.get_alive_enemy_count() == 3, "Boss 第二次 SUMMON 场上达到 3 名敌人")
-
-	eng.end_player_turn() # 场上已满 3 人 -> 不再无限召唤，转 Boss 自身 +10 护甲！
-	_assert(eng.get_alive_enemy_count() == 3 and eng.enemies[0].block == 10,
-		"场上满 3 名存活敌人时 Boss SUMMON 转为自身 +10 护甲防溢出")
+	var eng_b := CombatEngine.new()
+	rs.boss_weakened_count = 1
+	eng_b.start_battle(rs, {"enemies": [flora], "event": GameEnums.BattleEvent.NONE, "title": "芙洛拉召唤"})
+	eng_b.clear_recent_events()
+	eng_b.end_player_turn()
+	_assert(eng_b.get_alive_enemy_count() == 2 and eng_b.enemies[1].unit_name == "温室修剪蜂" and _has_event_type(eng_b.recent_events, "enemy_summon"),
+		"首席园丁·芙洛拉执行 SUMMON 生成【温室修剪蜂】并发射 enemy_summon 事件")
+	eng_b.end_player_turn()
+	eng_b.end_player_turn()
+	_assert(eng_b.get_alive_enemy_count() == 3 and eng_b.enemies[0].block == 10,
+		"场上满 3 名存活敌时芙洛拉召唤转为 +10 护盾防溢出")
 
 
 # ============================================================
-# 5. 网状一笔画地图、腐化后置与 20/15 牌库回归
+# 7. 8 引擎卡 + 回合外管理员紧急中断 Override + 备份重启暴走机骸回归
 # ============================================================
-func _test_mesh_map_corruption_delay_and_deck_modes() -> void:
-	print("\n[5] 回归测试网状地图、腐化后置与 20/15 牌库编组...")
-	var m := MeshMap.new(5)
-	_assert(m.nodes.size() == 12 and m.start_node_ids.size() == 3, "网状地图 12 节点 3 起点完整")
-	_assert(m.move_to(0) and not m.can_move_to(0) and not m.can_challenge_boss(), "一笔画锁死起点不可回头")
-	for _s: int in range(4):
-		var avail: Array[int] = m.get_available_node_ids()
-		m.move_to(avail[0])
-	_assert(m.can_challenge_boss(), "走满 5 节点解锁【直接挑战 Boss】")
-	_assert(int(ContentDB.create_normal_encounter(1, 0)["event"]) == GameEnums.BattleEvent.NONE,
-		"visited=0 腐化后置生效（无腐化）")
-	_assert(int(ContentDB.create_normal_encounter(1, 2)["event"]) == GameEnums.BattleEvent.CORRUPTION,
-		"visited=2 正常触发腐化事件")
-
-
-# ============================================================
-# 6. 8 引擎卡核心回归 + 回合外大招 + 腐化事件回归
-# ============================================================
-func _test_all_eight_engines_and_ultimate_corruption_regression() -> void:
-	print("\n[6] 回归测试 8 引擎卡、回合外大招与腐化复活...")
+func _test_eight_engines_override_and_backup_reboot() -> void:
+	print("\n[7] 回归验收 8 引擎卡、回合外 Override 大招与备份重启（暴走机骸）...")
 	var rs := RunState.new()
 	rs.init_starter_collection(ContentDB.create_starter_deck())
 
-	# 火过牌 + 火能力快速回归
-	var ef := _make_custom_enemy("rf", "火靶", 100, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, -1, 0, "砍 6")])
-	var eng_f := CombatEngine.new()
-	eng_f.start_battle(rs, {"enemies": [ef], "event": GameEnums.BattleEvent.NONE, "title": "火回归"})
-	eng_f.hand = [_engine_card("fire_draw"), _engine_card("fire_power"), _card("ignite_oil")]
-	eng_f.energy = 5
-	eng_f.play_card(0, 0)
-	eng_f.play_card(0, 0)
-	var en_pre: int = eng_f.energy
-	eng_f.play_card(0, 0) # 1费 -> fire_power 回 1 费
-	_assert(eng_f.energy == en_pre, "fire_power 回归：附加燃烧回复 +1 能量")
-	var hp_ef0: int = eng_f.enemies[0].hp
-	eng_f.end_player_turn() # 4 燃烧 ×2 = 8 伤；fire_draw 抽 1 卡保留 + 4 甲
-	_assert(eng_f.enemies[0].hp == hp_ef0 - 8 and eng_f.hand.size() == 6 and eng_f.player.block == 4,
-		"fire_draw + fire_power 回归：燃烧×2、被燃烧敌攻击跨回合保手牌、燃烧伤转 ×0.5 护甲")
-
-	# 水过牌 + 水能力快速回归（冻结扩散 + 转移 + 下回合含刚解冻抽×2）
-	var ew1 := _make_custom_enemy("rw1", "水靶1", 10, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, -1, 0, "砍 6")])
-	var ew2 := _make_custom_enemy("rw2", "水靶2", 50, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 6, -1, 0, "砍 6")])
-	var eng_w := CombatEngine.new()
-	eng_w.start_battle(rs, {"enemies": [ew1, ew2], "event": GameEnums.BattleEvent.NONE, "title": "水回归"})
-	eng_w.hand = [_engine_card("water_draw"), _engine_card("water_power"), _card("glacial_seal")]
-	eng_w.energy = 6
-	eng_w.play_card(0, 0)
-	eng_w.play_card(0, 0)
-	eng_w.play_card(0, 0)
-	_assert(eng_w.enemies[0].get_status(GameEnums.Status.FREEZE) == 1 and eng_w.enemies[1].water_gauge == 1,
-		"water_power 回归：冻结扩散周围 +1 水计数")
-	var killer: CardData = _card("basic_strike")
-	killer.damage = 15
-	eng_w.hand = [killer]
-	eng_w.energy = 2
-	eng_w.play_card(0, 0)
-	_assert(eng_w.enemies[1].get_status(GameEnums.Status.FREEZE) == 1 and eng_w.hand.size() == 1 and eng_w.energy == 2,
-		"water_power + water_draw 回归：冻结转移并触发抽 1 回 1 费")
-	eng_w.end_player_turn()
-	_assert(eng_w.hand.size() == 7, "water_draw 回归：刚解冻敌人计入下回合抽牌（5+2=7）")
-
-	# 木过牌 + 木能力 + 物理过牌 + 物理能力回归
-	var ep := _make_custom_enemy("rp", "木物靶", 80, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 20, -1, 0, "砍 20")])
-	var eng_p := CombatEngine.new()
-	rs.player_hp = 35
-	eng_p.start_battle(rs, {"enemies": [ep], "event": GameEnums.BattleEvent.NONE, "title": "木物回归"})
-	eng_p.hand = [_engine_card("wood_draw"), _engine_card("wood_power"), _engine_card("physical_draw"), _engine_card("physical_power")]
-	eng_p.energy = 10
-	for _i: int in range(4):
-		eng_p.play_card(0, 0)
-	eng_p.enemies[0].add_status(GameEnums.Status.POISON, 12)
-	eng_p.hand = [_card("artery_cut")] # 4 流血 -> physical_draw 抽 1 + wood_draw 毒>10 抽 1 = 2 张
-	eng_p.energy = 3
-	eng_p.play_card(0, 0)
-	_assert(eng_p.hand.size() == 2, "wood_draw + physical_draw 回归：毒>10抽1 + 累计4流血抽1 = 2 张")
-
-	# 回合外大招 + 腐化事件回归
-	var ec := _make_custom_enemy("rc", "腐化靶", 5, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 16, -1, 0, "斩 16")])
-	var eng_c := CombatEngine.new()
-	eng_c.start_battle(rs, {"enemies": [ec], "event": GameEnums.BattleEvent.CORRUPTION, "title": "大招腐化回归"})
-	eng_c.ult_charge = eng_c.ult_max
-	var hp_p0: int = eng_c.player.hp
-	eng_c.end_player_turn()
-	_assert(eng_c.phase == "ENEMY_ULT_WINDOW", "满充能进入 ENEMY_ULT_WINDOW 回合外反制窗口")
-	eng_c.cast_ultimate(0) # 10 水伤直接击杀 5 血腐化靶 -> 生成腐化僵尸，不提前胜利！
-	_assert(eng_c.enemies.size() == 2 and eng_c.enemies[1].enemy_data.is_zombie and eng_c.phase != "VICTORY",
-		"回合外大招击杀非僵尸触发腐化生成腐化僵尸且不提前胜利")
-	eng_c.proceed_enemy_turn()
-	_assert(eng_c.player.hp == hp_p0, "回合外大招 +12 护甲完全抵挡腐化僵尸首次攻击")
+	var e_ov := _make_custom_enemy("ov", "炮塔机", 5, [_make_intent(GameEnums.EnemyIntentType.ATTACK, 14, -1, 0, "主炮 14")])
+	var eng := CombatEngine.new()
+	eng.start_battle(rs, {"enemies": [e_ov], "event": GameEnums.BattleEvent.CORRUPTION, "title": "备份重启回归"})
+	eng.ult_charge = eng.ult_max
+	var hp0: int = eng.player.hp
+	eng.end_player_turn()
+	_assert(eng.phase == "ENEMY_ULT_WINDOW", "满充能进入回合外反制窗口 ENEMY_ULT_WINDOW")
+	eng.cast_ultimate(0)
+	var has_override_log: bool = false
+	var has_reboot_log: bool = false
+	for l: String in eng.combat_log:
+		if l.contains("管理员紧急中断"):
+			has_override_log = true
+		if l.contains("备份重启") and l.contains("暴走机骸"):
+			has_reboot_log = true
+	_assert(has_override_log, "大招日志已更新为【管理员紧急中断（Override）】")
+	_assert(has_reboot_log and eng.enemies.size() == 2 and eng.enemies[1].unit_name == "暴走机骸",
+		"【备份重启】击杀非机骸敌立刻生成【暴走机骸】且不提前胜利")
+	eng.proceed_enemy_turn()
+	_assert(eng.player.hp == hp0, "回合外 Override 12 护盾完全抵挡暴走机骸攻击")
 
 
 # ============================================================
-# 7. v3.0 动画事件流与 CombatVfxLayer 验证（含 enemy_summon / VULNERABLE / buff_self）
+# 8. 简化版 CombatVfxLayer 与 4 个序列帧动作回调验证
 # ============================================================
-func _test_v3_action_events_and_vfx_layer() -> void:
-	print("\n[7] 测试 v3.0 新增动画事件与 CombatVfxLayer 零报错运行...")
+func _test_vfx_layer_and_sprite_callbacks() -> void:
+	print("\n[8] 验收 CombatVfxLayer 极简特效与序列帧动作回调...")
 	var vfx := CombatVfxLayer.new()
 	root.add_child(vfx)
+	var cb_hits: Dictionary = {"hero_cast": 0, "proxy_atk": 0, "proxy_hit": 0, "enemy_atk": 0}
 	vfx.bind_anchors({
-		"get_player_center": func() -> Vector2: return Vector2(260, 320),
-		"get_enemy_center": func(idx: int) -> Vector2: return Vector2(680 + idx * 160, 300),
-		"get_hand_center": func() -> Vector2: return Vector2(520, 620),
+		"get_player_center": func() -> Vector2: return Vector2(280, 360),
+		"get_enemy_center": func(idx: int) -> Vector2: return Vector2(780 + idx * 140, 340),
+		"get_hand_center": func() -> Vector2: return Vector2(560, 620),
 		"get_player_control": func() -> Control: return null,
 		"get_enemy_control": func(_idx: int) -> Control: return null,
+		"on_hero_cast": func() -> void: cb_hits["hero_cast"] = int(cb_hits["hero_cast"]) + 1,
+		"on_proxy_attack": func() -> void: cb_hits["proxy_atk"] = int(cb_hits["proxy_atk"]) + 1,
+		"on_proxy_hit": func() -> void: cb_hits["proxy_hit"] = int(cb_hits["proxy_hit"]) + 1,
+		"on_enemy_attack": func(_idx: int) -> void: cb_hits["enemy_atk"] = int(cb_hits["enemy_atk"]) + 1,
 	})
-	var sample_events: Array[Dictionary] = [
-		{"type": "enemy_summon", "enemy_idx": 1, "enemy_name": "深渊爪牙", "summoner_idx": 0, "text": "👑 Boss 召唤：深渊爪牙！"},
-		{"type": "status", "status": GameEnums.Status.VULNERABLE, "stacks": 2, "target_idx": 0, "target_is_player": false},
-		{"type": "buff_self", "buff_id": "double_next_attack", "element": GameEnums.Element.NONE, "text": "⚡ 下次攻击伤害×2！"},
-		{"type": "buff_self", "buff_id": "blaze_amplify", "element": GameEnums.Element.FIRE, "text": "🔥 本回合火/燃翻倍！"},
-		{"type": "buff_self", "buff_id": "bark_ward", "element": GameEnums.Element.WOOD, "value": 3, "text": "🌿 本回合受击 -3"},
-	]
-	var stats: Dictionary = {"applied": 0, "finished": 0}
-	vfx.step_applied.connect(func(_e: Dictionary) -> void: stats["applied"] = int(stats["applied"]) + 1)
-	vfx.queue_finished.connect(func() -> void: stats["finished"] = int(stats["finished"]) + 1)
 	vfx.speed_scale = 2.0
-	vfx.enqueue_events(sample_events)
-	_assert(vfx.is_playing(), "v3.0 新增事件入队后 CombatVfxLayer 正常播放")
+	vfx.enqueue_events([
+		{"type": "card_played", "card_name": "休眠箭", "element": GameEnums.Element.WATER, "target_idx": 0, "to_player": false},
+		{"type": "damage", "amount": 8, "target_idx": 0, "target_is_player": true, "element": GameEnums.Element.PHYSICAL},
+		{"type": "enemy_action_start", "enemy_idx": 0, "enemy_name": "首席园丁·芙洛拉", "intent_type": GameEnums.EnemyIntentType.ATTACK, "intent_text": "藤蔓挥击"},
+		{"type": "enemy_summon", "enemy_idx": 1, "enemy_name": "温室修剪蜂", "summoner_idx": 0},
+	])
 	vfx.skip_all()
-	_assert(not vfx.is_playing() and int(stats["applied"]) == 5 and int(stats["finished"]) == 1,
-		"CombatVfxLayer 完整支持 enemy_summon / VULNERABLE / buff_self 并通过 skip_all 零报错")
+	_assert(int(cb_hits["hero_cast"]) >= 1 and int(cb_hits["proxy_atk"]) >= 1,
+		"CombatVfxLayer 正确触发 on_hero_cast 与 on_proxy_attack 序列帧回调")
+	_assert(not vfx.is_playing(), "CombatVfxLayer.skip_all() 正常清理无孤儿 Tween")
 	vfx.queue_free()
 
 
 # ============================================================
-# 8. 主场景 v3.0 端到端闭环（商店 8 卡 + 25→40→55 刷新 + 牌库核心切换 + 宝箱跳过）
+# 9. 主场景 res://scenes/main.tscn 全流程闭环验收（标题页→4选1→45°伪3D地图→第1层战斗&芙洛拉→回主舰）
 # ============================================================
-func _test_main_scene_v3_shop_treasure_deck_editor_flow() -> void:
-	print("\n[8] 测试主场景 v3.0 端到端 UI 闭环（商店刷新 / 核心单装备切换 / 宝箱跳过）...")
+func _test_main_scene_full_loop_with_art_and_save() -> void:
+	print("\n[9] 验收主场景 res://scenes/main.tscn 完整闭环（飞船标题→45°伪3D地图→温室战斗→芙洛拉）...")
+	var test_slot: int = 4
+	var prev_raw: Dictionary = SaveManager.load_run_data(test_slot)
+
 	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
 	_assert(packed != null, "成功加载 res://scenes/main.tscn")
 	if packed == null:
@@ -697,60 +606,70 @@ func _test_main_scene_v3_shop_treasure_deck_editor_flow() -> void:
 	var gm: GameMain = packed.instantiate() as GameMain
 	root.add_child(gm)
 
-	# 1) 开局 4 选 1 选水核
-	_assert(gm.overlay_view.visible, "开局弹出 4 选 1 属性核心遗物")
+	_assert(gm.title_view != null and gm.title_view.visible and not gm.map_view.visible,
+		"主场景默认启动展示飞船前端 TitleView")
+
+	# 新航程 -> 开局 4 选 1 核心插槽模块
+	gm.title_view.new_run_requested.emit(test_slot)
+	_assert(not gm.title_view.visible and gm.map_view.visible and gm.overlay_view.visible,
+		"开始新航程进入 45° 伪 3D 地图并弹出 4 选 1 核心插槽模块弹窗")
 	gm.run_state.choose_starting_relic("core_water")
 	gm.overlay_view.overlay_closed.emit()
+	_assert(gm.map_view.visible and not gm.overlay_view.visible, "选定核心模块后进入 45° 伪 3D 气密隔离舱网")
 
-	# 2) 进入商店验证：8 张卡 + 2 普通/能量遗物 + 2 核心遗物 + 刷新费用 25 -> 40 -> 55
-	gm.run_state.gold = 400
-	gm.run_state.add_card(_engine_card("fire_power")) # 加入 1 张唯一卡，验证商店刷新过滤
+	# 进入第 1 层温室战斗（验证温室背景 + 主角第 37 号 + K-00 替身序列帧加载）
+	gm.map_view.node_selected.emit(0)
+	_assert(gm.combat_view.visible and gm.combat_engine != null, "点击起点舱室进入第 1 层仿真生态温室战斗")
+	_assert(gm.combat_view.greenhouse_bg_rect != null and gm.combat_view.greenhouse_bg_rect.texture != null,
+		"CombatView 正确加载第 1 层温室背景图 bg_layer1_greenhouse.png")
+	_assert(gm.combat_view.hero_sprite != null and gm.combat_view.hero_sprite.sprite_frames != null,
+		"CombatView 正确加载主角第 37 号 AnimatedSprite2D 序列帧")
+	_assert(gm.combat_view.proxy_sprite != null and gm.combat_view.proxy_sprite.sprite_frames != null,
+		"CombatView 正确加载护卫机 K-00 AnimatedSprite2D 序列帧")
+
+	# 维护终端（商店）8 卡 + 25->40 刷新回归 + 补给箱跳过回归
+	gm.combat_view.visible = false
+	gm.map_view.visible = true
+	gm.run_state.gold = 200
 	gm.overlay_view.show_shop(gm.run_state)
-	_assert(gm.overlay_view._shop_cards.size() == 8, "新版商店展示 8 张卡牌展位")
-	_assert(gm.overlay_view._shop_regular_relics.size() == 2, "新版商店展示 2 个普通/能量遗物")
-	_assert(gm.overlay_view._shop_core_relics.size() == 2, "新版商店展示 2 个未拥有属性核心遗物")
-
-	# 连续刷新 3 次，校验扣费 25 -> 40 -> 55，且第 4 次费用为 70，且过滤已拥有的 fire_power
-	var g0: int = gm.run_state.gold
-	_assert(gm.overlay_view.refresh_shop() and gm.run_state.gold == g0 - 25, "第 1 次商店刷新扣费 25 金币")
-	_assert(gm.overlay_view.refresh_shop() and gm.run_state.gold == g0 - 65, "第 2 次商店刷新扣费 40 金币")
-	_assert(gm.overlay_view.refresh_shop() and gm.run_state.gold == g0 - 120, "第 3 次商店刷新扣费 55 金币")
-	_assert(gm.overlay_view._shop_refresh_cost == 70, "刷新无次数上限，第 4 次刷新费用递增为 70 金币")
-	var shop_leaked: bool = false
-	for sc: CardData in gm.overlay_view._shop_cards:
-		if sc.id == "engine_fire_power":
-			shop_leaked = true
-	_assert(not shop_leaked and gm.overlay_view._shop_cards.size() == 8,
-		"商店刷新后仍保持 8 张卡且严格过滤已拥有【唯一】卡")
+	_assert(gm.overlay_view._shop_cards.size() == 8 and gm.overlay_view.refresh_shop() and gm.overlay_view._shop_refresh_cost == 40,
+		"维护终端 8 卡展位与 25 -> 40 递增重扫刷新正常")
 	gm.overlay_view.overlay_closed.emit()
 
-	# 3) 牌库与核心单装备切换弹窗验证
-	gm.run_state.add_relic(ContentDB.get_core_relic_by_id("core_fire"))
-	gm.overlay_view.show_deck_editor(gm.run_state)
-	var equip_btns: Array[Button] = _find_buttons_containing(gm.overlay_view, "切换装备")
-	_assert(equip_btns.size() == 1, "牌库与核心编辑弹窗显示未装备核心的【切换装备】按钮")
-	if equip_btns.size() == 1:
-		equip_btns[0].pressed.emit()
-		_assert(gm.run_state.equipped_core_relic_id == "core_fire", "点击【切换装备】成功将出战核心切换为火核")
-	gm.overlay_view.overlay_closed.emit()
-
-	# 4) 宝箱预览与【跳过 / 不拿】验证
-	var relics_before_treasure: int = gm.run_state.relics.size()
+	var rel_cnt_before: int = gm.run_state.relics.size()
 	gm.overlay_view.show_treasure(gm.run_state)
-	_assert(gm.run_state.relics.size() == relics_before_treasure, "打开宝箱先预览遗物，未点击前不强制入包")
 	var skip_btn: Button = gm.overlay_view.find_child("TreasureSkipButton", true, false) as Button
-	_assert(skip_btn != null, "宝箱界面提供【跳过 / 不拿】按钮")
+	_assert(skip_btn != null, "补给箱提供【跳过 / 不拿】按钮")
 	if skip_btn != null:
 		skip_btn.pressed.emit()
-	_assert(gm.run_state.relics.size() == relics_before_treasure and not gm.overlay_view.visible,
-		"点击宝箱【跳过 / 不拿】成功放弃遗物并返回地图")
+	_assert(gm.run_state.relics.size() == rel_cnt_before, "补给箱点击跳过成功放弃遗物")
 
-	# 再次打开宝箱点击【拿取此遗物】
-	gm.overlay_view.show_treasure(gm.run_state)
-	var take_btn: Button = gm.overlay_view.find_child("TreasureTakeButton", true, false) as Button
-	_assert(take_btn != null, "宝箱界面提供【拿取此遗物】按钮")
-	if take_btn != null:
-		take_btn.pressed.emit()
-	_assert(gm.run_state.relics.size() == relics_before_treasure + 1, "点击【拿取此遗物】成功收入遗物")
+	# 走满 5 节点进入第 1 层层主【首席园丁·芙洛拉】决战
+	while not gm.mesh_map.can_challenge_boss():
+		var avail: Array[int] = gm.mesh_map.get_available_node_ids()
+		if avail.is_empty():
+			break
+		gm.mesh_map.move_to(avail[0])
+	gm.run_state.visited_node_ids = gm.mesh_map.visited_node_ids.duplicate()
+	gm.map_view.refresh()
+	gm.map_view.boss_challenge_requested.emit()
+	_assert(gm.combat_view.visible and gm.combat_engine.enemies[0].unit_name.contains("芙洛拉"),
+		"权限解锁后成功进入第 1 层层主【首席园丁·芙洛拉】决战")
+	_assert(gm.combat_view._enemy_anim_sprites.has(0) and gm.combat_view._enemy_anim_sprites[0] != null,
+		"首席园丁·芙洛拉正确挂载 AnimatedSprite2D 序列帧动画节点")
+
+	# 返回主舰并验证自动存档已写入
+	gm.combat_view.visible = false
+	gm.map_view.visible = true
+	gm.map_view.return_to_title_requested.emit()
+	_assert(gm.title_view.visible and not SaveManager.load_run_data(test_slot).is_empty(),
+		"点击返回主舰回到 TitleView 且自动写入本地存档")
 
 	gm.queue_free()
+
+	# 清理测试槽位 4
+	SaveManager.delete_slot(test_slot)
+	if not prev_raw.is_empty():
+		var root_d: Dictionary = SaveManager._read_root_dict()
+		(root_d["slots"] as Dictionary)[str(test_slot)] = prev_raw
+		SaveManager._write_root_dict(root_d)

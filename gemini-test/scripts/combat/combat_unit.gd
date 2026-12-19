@@ -17,7 +17,7 @@ var intent_index: int = 0
 var current_intent: Dictionary = {}
 var death_processed: bool = false
 
-# v2.0/v3.0 属性计数槽与冻结周期追踪
+# v2.0/v3.0 休眠/过载计数槽与停机周期追踪
 var water_gauge: int = 0
 var fire_gauge: int = 0
 var was_frozen_this_cycle: bool = false

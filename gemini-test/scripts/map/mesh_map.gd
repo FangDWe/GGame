@@ -1,11 +1,11 @@
 class_name MeshMap
 extends RefCounted
 
-## 12 节点连通网状一笔画地图（非分层树，多方向连通网格/环网拓扑）
+## 第 1 层「仿真生态温室」12 节点气密隔离舱网（多向连通环网拓扑，非分层树）
 ## 规则：
-## - 3 个可选起点（start_node_ids）
-## - 一笔画不可回头：走过的节点永久锁死（visited_node_ids）
-## - Boss 不在网状节点上：走满 boss_unlock_threshold（默认 5）个节点后可随时挑战 Boss
+## - 3 个可选接入起点（start_node_ids = [0, 4, 8]）
+## - 一笔画不可回头：离开舱室后气密门永久焊死（visited_node_ids）
+## - 层主芙洛拉不在网状节点上：走满 boss_unlock_threshold（默认 5）个节点后权限解锁随时直挑
 
 var nodes: Dictionary = {}
 var start_node_ids: Array[int] = [0, 4, 8]
@@ -27,22 +27,22 @@ func build_default_map() -> void:
 	current_node_id = -1
 	start_node_ids = [0, 4, 8]
 
-	# 12 个节点，呈多向环网/网格有机偏移分布（归一化坐标 0..1）
+	# 12 个气密舱室，按 4x3 有机偏移网状排布（归一化坐标 0..1，供 45° 伪 3D 平面投影）
 	# 节点类型全覆盖：COMBAT(5), ELITE_WEAKEN(2), REST(2), SHOP(2), TREASURE(1)
-	_add_node(0, GameEnums.NodeType.COMBAT, Vector2(0.13, 0.24), "哨站入口", 0)
-	_add_node(1, GameEnums.NodeType.SHOP, Vector2(0.38, 0.12), "黑市商人", 1)
-	_add_node(2, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.64, 0.24), "供能核心·甲", 2)
-	_add_node(3, GameEnums.NodeType.TREASURE, Vector2(0.84, 0.16), "古遗物匣", 2)
+	_add_node(0, GameEnums.NodeType.COMBAT, Vector2(0.12, 0.20), "温室入口·北", 0, 0)
+	_add_node(1, GameEnums.NodeType.SHOP, Vector2(0.37, 0.12), "维护终端·甲", 1, 0)
+	_add_node(2, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.64, 0.22), "安全护栏节点", 2, 0)
+	_add_node(3, GameEnums.NodeType.TREASURE, Vector2(0.86, 0.16), "育儿补给箱", 2, 0)
 
-	_add_node(4, GameEnums.NodeType.COMBAT, Vector2(0.10, 0.52), "迷雾中道", 2)
-	_add_node(5, GameEnums.NodeType.COMBAT, Vector2(0.37, 0.49), "腐化广场", 1)
-	_add_node(6, GameEnums.NodeType.REST, Vector2(0.62, 0.50), "残火营地", 2)
-	_add_node(7, GameEnums.NodeType.COMBAT, Vector2(0.91, 0.51), "裂隙回廊", 3)
+	_add_node(4, GameEnums.NodeType.COMBAT, Vector2(0.10, 0.52), "培育连廊·中", 2, 0)
+	_add_node(5, GameEnums.NodeType.COMBAT, Vector2(0.37, 0.49), "残骸花圃", 1, 0)
+	_add_node(6, GameEnums.NodeType.REST, Vector2(0.63, 0.50), "生态休整舱", 2, 0)
+	_add_node(7, GameEnums.NodeType.COMBAT, Vector2(0.90, 0.52), "灌溉主干道", 3, 0)
 
-	_add_node(8, GameEnums.NodeType.COMBAT, Vector2(0.14, 0.78), "荒原侧径", 0)
-	_add_node(9, GameEnums.NodeType.REST, Vector2(0.39, 0.88), "林间篝火", 1)
-	_add_node(10, GameEnums.NodeType.SHOP, Vector2(0.65, 0.77), "秘境行商", 2)
-	_add_node(11, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.85, 0.84), "供能核心·乙", 2)
+	_add_node(8, GameEnums.NodeType.COMBAT, Vector2(0.14, 0.82), "育儿外径·南", 0, 0)
+	_add_node(9, GameEnums.NodeType.REST, Vector2(0.39, 0.88), "备用休整舱", 1, 0)
+	_add_node(10, GameEnums.NodeType.SHOP, Vector2(0.65, 0.80), "维护终端·乙", 2, 0)
+	_add_node(11, GameEnums.NodeType.ELITE_WEAKEN, Vector2(0.86, 0.85), "仿真天幕核心", 2, 1)
 
 	# 多向连通网状边：所有 12 个节点度数均 >= 4，数学保证在走满 5 节点前绝不会死胡同卡死
 	var edge_pairs: Array[Vector2i] = [
@@ -73,7 +73,14 @@ func build_default_map() -> void:
 		_connect_nodes(edge.x, edge.y)
 
 
-func _add_node(node_id: int, node_type: int, norm_pos: Vector2, subtitle: String, tier: int) -> void:
+func _add_node(
+	node_id: int,
+	node_type: int,
+	norm_pos: Vector2,
+	subtitle: String,
+	tier: int,
+	elite_variant: int = 0
+) -> void:
 	var neighbors: Array[int] = []
 	nodes[node_id] = {
 		"id": node_id,
@@ -82,6 +89,7 @@ func _add_node(node_id: int, node_type: int, norm_pos: Vector2, subtitle: String
 		"neighbors": neighbors,
 		"subtitle": subtitle,
 		"tier": tier,
+		"elite_variant": elite_variant,
 	}
 
 
@@ -100,6 +108,35 @@ func reset() -> void:
 	visited_node_ids.clear()
 	path_history.clear()
 	current_node_id = -1
+
+
+func to_dict() -> Dictionary:
+	return {
+		"current_node_id": current_node_id,
+		"boss_unlock_threshold": boss_unlock_threshold,
+		"visited_node_ids": visited_node_ids.duplicate(),
+		"path_history": path_history.duplicate(),
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	build_default_map()
+	if data.is_empty():
+		return
+	boss_unlock_threshold = int(data.get("boss_unlock_threshold", 5))
+	current_node_id = int(data.get("current_node_id", -1))
+	visited_node_ids.clear()
+	var raw_visited: Variant = data.get("visited_node_ids", [])
+	if raw_visited is Array:
+		for item: Variant in raw_visited:
+			visited_node_ids.append(int(item))
+	path_history.clear()
+	var raw_history: Variant = data.get("path_history", [])
+	if raw_history is Array:
+		for item: Variant in raw_history:
+			path_history.append(int(item))
+	if path_history.is_empty() and not visited_node_ids.is_empty():
+		path_history = visited_node_ids.duplicate()
 
 
 func get_node_data(node_id: int) -> Dictionary:
@@ -197,6 +234,12 @@ func get_node_encounter_tier(node_id: int) -> int:
 	if not nodes.has(node_id):
 		return 0
 	return int(nodes[node_id].get("tier", 0))
+
+
+func get_elite_variant(node_id: int) -> int:
+	if not nodes.has(node_id):
+		return 0
+	return int(nodes[node_id].get("elite_variant", 0))
 
 
 func will_node_trigger_corruption(node_id: int) -> bool:
