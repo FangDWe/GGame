@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>方舟逆序 // ARK REGRESSION — 离心舱分离存档动画</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;600;700&family=Noto+Serif+SC:wght@600;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --ink: #241D18;
+      --cream: #EAE3CF;
+      --cream-mid: #CFC5AD;
+      --cream-dark: #9E947E;
+      --brass: #C48E54;
+      --brass-light: #E5CB9A;
+      --cyan: #72FFE6;
+      --cyan-mid: #3CC8C8;
+      --alert: #D9534F;
+      --bg-deep: #0D1117;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: #F2E8D5;
+      font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    .font-serif-title { font-family: "Noto Serif SC", serif; }
+    .font-mono-tech { font-family: "JetBrains Mono", monospace; }
+
+    /* 细微手绘纸张肌理覆盖层（绿幕模式下自动隐藏） */
+    .paper-grain {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      opacity: 0.08;
+      mix-blend-mode: overlay;
+      transition: opacity 0.35s ease;
+    }
+    body.green-screen .paper-grain {
+      opacity: 0;
+    }
+
+    /* 主标题菜单按钮：手绘墨线 + 黄铜铆钉质感 */
+    .menu-btn {
+      position: relative;
+      width: 248px;
+      padding: 0.78rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(16, 22, 29, 0.78);
+      border: 2px solid var(--ink);
+      box-shadow: inset 0 0 0 1px rgba(229, 203, 154, 0.35), 4px 4px 0 rgba(20, 15, 11, 0.65);
+      border-radius: 6px;
+      color: #F2E8D5;
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s, box-shadow 0.2s;
+    }
+    .menu-btn::before,
+    .menu-btn::after {
+      content: "";
+      position: absolute;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--brass-light);
+      border: 1px solid var(--ink);
+    }
+    .menu-btn::before { top: 5px; left: 5px; }
+    .menu-btn::after { bottom: 5px; right: 5px; }
+
+    .menu-btn:hover {
+      transform: translateX(10px);
+      background: rgba(34, 48, 60, 0.88);
+      box-shadow: inset 0 0 0 1.5px var(--cyan), 6px 6px 0 rgba(20, 15, 11, 0.75), 0 0 18px rgba(114, 255, 230, 0.2);
+    }
+
+    /* 主推按钮：读取存档（带呼吸高亮脉冲） */
+    @keyframes loadPulse {
+      0%, 100% { box-shadow: inset 0 0 0 1.5px var(--brass-light), 4px 4px 0 rgba(20, 15, 11, 0.7), 0 0 10px rgba(114, 255, 230, 0.2); }
+      50% { box-shadow: inset 0 0 0 2px var(--cyan), 4px 4px 0 rgba(20, 15, 11, 0.7), 0 0 22px rgba(114, 255, 230, 0.45); }
+    }
+    .menu-btn-primary {
+      background: linear-gradient(135deg, rgba(28, 42, 52, 0.92), rgba(18, 26, 34, 0.92));
+      animation: loadPulse 2.6s ease-in-out infinite;
+    }
+    .menu-btn-primary:hover {
+      animation: none;
+      background: linear-gradient(135deg, rgba(38, 64, 76, 0.96), rgba(22, 36, 46, 0.96));
+    }
+
+    /* 标题面板淡出状态 */
+    #titleUI {
+      transition: opacity 0.42s ease, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #titleUI.hidden-ui {
+      opacity: 0;
+      transform: translateX(-42px);
+      pointer-events: none;
+    }
+    #titleUI.hidden-ui * {
+      pointer-events: none;
+    }
+
+    /* 存档离心舱终端画廊 */
+    #saveShowcase {
+      transition: opacity 0.35s ease;
+    }
+    #saveShowcase.hidden-showcase {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #saveShowcase.hidden-showcase * {
+      pointer-events: none;
+    }
+
+    /* 单个离心舱存档终端卡片（延续手绘奶油白+深棕墨线+黄铜铆钉风格） */
+    .pod-card {
+      position: relative;
+      background: linear-gradient(165deg, #EAE3CF 0%, #D8CEB6 62%, #C4B89D 100%);
+      color: var(--ink);
+      border: 2.5px solid var(--ink);
+      border-radius: 10px;
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.48), inset 0 2px 0 rgba(255, 255, 255, 0.55);
+      transform-style: preserve-3d;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.2s ease;
+      cursor: pointer;
+    }
+    .pod-card:hover {
+      transform: translateY(-8px) scale(1.025);
+      box-shadow: 0 22px 38px rgba(0, 0, 0, 0.62), 0 0 0 2px var(--brass-light), 0 0 22px rgba(114, 255, 230, 0.32);
+    }
+    .pod-card.selected {
+      transform: translateY(-10px) scale(1.03);
+      box-shadow: 0 24px 42px rgba(0, 0, 0, 0.68), 0 0 0 3px var(--cyan), 0 0 28px rgba(114, 255, 230, 0.45);
+    }
+
+    .pod-screen {
+      background: #141B22;
+      border: 2px solid var(--ink);
+      border-radius: 6px;
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.75);
+      color: #E6F4F1;
+    }
+
+    .pod-card.empty-pod {
+      background: linear-gradient(165deg, #CFC5AD 0%, #B4AA93 100%);
+      opacity: 0.92;
+    }
+
+    /* 四角黄铜铆钉 */
+    .rivet {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brass);
+      border: 1.5px solid var(--ink);
+    }
+
+    /* 顶部迷你控制条 */
+    .mini-ctrl-btn {
+      padding: 0.32rem 0.68rem;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-family: "JetBrains Mono", monospace;
+      background: rgba(15, 21, 28, 0.76);
+      border: 1px solid rgba(229, 203, 154, 0.3);
+      color: #EAE3CF;
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .mini-ctrl-btn:hover {
+      background: rgba(34, 48, 60, 0.92);
+      border-color: var(--cyan);
+      color: #fff;
+    }
+    .mini-ctrl-btn.active {
+      background: #E5CB9A;
+      color: #241D18;
+      border-color: #241D18;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. 主 2.5D/3D 投影飞船与背景 Canvas -->
+  <canvas id="sceneCanvas" class="fixed inset-0 z-[1] block w-full h-full"></canvas>
+
+  <!-- 2. 细微手绘纸张肌理层 -->
+  <svg class="paper-grain" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <filter id="grainFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#grainFilter)" />
+  </svg>
+
+  <!-- 3. 右上角迷你检视控制条 -->
+  <div class="fixed top-4 right-4 z-30 flex flex-wrap items-center justify-end gap-2">
+    <button id="btnBgMode" type="button" class="mini-ctrl-btn" onclick="toggleBackgroundMode()">背景: 深空脉络</button>
+    <button id="btnSpeed" type="button" class="mini-ctrl-btn" onclick="cycleRotSpeed()">转速: 1.0x</button>
+    <button id="btnSound" type="button" class="mini-ctrl-btn active" onclick="toggleSound()">音效: 开</button>
+  </div>
+
+  <!-- 4. 过场遥测提示横幅（解除磁力锁 / 召回对接时显示） -->
+  <div id="telemetryBanner" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 px-5 py-2 rounded-full border-2 border-[#241D18] bg-[#141B22]/90 text-[#72FFE6] font-mono-tech text-xs sm:text-sm tracking-[0.2em] shadow-xl opacity-0 pointer-events-none transition-opacity duration-200">
+    正在解除离心舱磁力锁... // DECOUPLING PODS
+  </div>
+
+  <!-- 5. 初始主标题与菜单界面 (IDLE 状态) -->
+  <main id="titleUI" class="fixed inset-0 z-20 pointer-events-none flex flex-col justify-end sm:justify-center items-start px-6 sm:px-14 lg:px-20 pb-10 sm:pb-0">
+    <div class="max-w-md">
+      <div class="inline-flex items-center gap-2 px-2.5 py-1 mb-3 rounded bg-[#141B22]/80 border border-[#C48E54]/50 text-[11px] font-mono-tech tracking-[0.22em] text-[#E5CB9A]">
+        <span class="w-2 h-2 rounded-full bg-[#72FFE6] animate-pulse"></span>
+        <span>GENERATION ARK // CENTRIFUGE RING</span>
+      </div>
+
+      <h1 class="font-serif-title text-5xl sm:text-6xl font-black tracking-[0.14em] text-[#F2E8D5] drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+        方舟逆序
+      </h1>
+      <div class="mt-2 flex items-center gap-3">
+        <span class="h-[2px] w-10 bg-[#C48E54]"></span>
+        <span class="font-mono-tech text-xs sm:text-sm tracking-[0.34em] text-[#72FFE6] font-semibold">
+          ARK REGRESSION
+        </span>
+      </div>
+
+      <p class="mt-4 mb-7 text-xs sm:text-sm text-[#CFC5AD]/85 leading-relaxed max-w-sm">
+        世代方舟的离心休眠环仍在深空维持自转。每一座独立离心舱都封存着一次航行记忆——解除磁力锁，接入你的存档。
+      </p>
+
+      <nav class="flex flex-col gap-3 pointer-events-auto">
+        <button type="button" class="menu-btn" onclick="showToast('正在初始化全新航程协议...')">
+          <span class="font-serif-title font-bold tracking-[0.2em] text-sm">开始新航程</span>
+          <span class="font-mono-tech text-[10px] text-[#CFC5AD]">NEW RUN</span>
+        </button>
+
+        <button type="button" class="menu-btn menu-btn-primary" onclick="startDecoupleSequence()">
+          <span class="font-serif-title font-bold tracking-[0.2em] text-sm text-[#72FFE6]">读取存档</span>
+          <span class="font-mono-tech text-[10px] text-[#E5CB9A] font-bold">LOAD PODS ▸</span>
+        </button>
+
+        <button type="button" class="menu-btn" onclick="showToast('舰船档案库：已收录 42 项遗物与 10 座离心舱')">
+          <span class="font-serif-title font-bold tracking-[0.2em] text-sm">舰船档案</span>
+          <span class="font-mono-tech text-[10px] text-[#CFC5AD]">CODEX</span>
+        </button>
+
+        <button type="button" class="menu-btn" onclick="showToast('系统设置：当前渲染精度 Retina 60fps')">
+          <span class="font-serif-title font-bold tracking-[0.2em] text-sm">系统设置</span>
+          <span class="font-mono-tech text-[10px] text-[#CFC5AD]">SETTINGS</span>
+        </button>
+      </nav>
+    </div>
+  </main>
+
+  <!-- 6. 离心舱分离后的 6 存档终端画廊 (SHOWCASE 状态) -->
+  <section id="saveShowcase" class="hidden-showcase fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 lg:p-10">
+    <!-- 顶部栏：返回召回按钮与标题 -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-10 sm:pt-2">
+      <div class="flex items-center gap-3">
+        <button type="button" onclick="startRecallSequence()" class="pointer-events-auto px-4 py-2 rounded-lg bg-[#EAE3CF] text-[#241D18] border-2 border-[#241D18] shadow-[3px_3px_0_#241D18] font-bold text-xs sm:text-sm tracking-wider hover:bg-[#72FFE6] hover:-translate-y-0.5 transition cursor-pointer">
+          ← 召回离心舱 / 返回主舰
+        </button>
+        <div class="hidden md:block">
+          <div class="font-mono-tech text-[11px] tracking-[0.22em] text-[#72FFE6]">CENTRIFUGE MEMORY CORES // ONLINE</div>
+          <div class="font-serif-title text-sm text-[#EAE3CF]">选择一座已脱离的离心舱以接入记忆存档</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中央 6 座离心舱存档终端网格 -->
+    <div id="podGrid" class="my-auto py-4 w-full max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 overflow-y-auto max-h-[68vh] px-1">
+      <!-- 由 JS 动态渲染 6 张手绘风离心舱终端卡片 -->
+    </div>
+
+    <!-- 底部选中操作确认栏 -->
+    <div id="actionBar" class="pointer-events-auto mx-auto w-full max-w-2xl rounded-xl px-4 py-3 bg-[#141B22]/92 border-2 border-[#241D18] shadow-[0_10px_30px_rgba(0,0,0,0.65)] flex flex-wrap items-center justify-between gap-3 transition-all duration-200 opacity-0 translate-y-4">
+      <div class="flex items-center gap-3">
+        <span id="selectedPodTag" class="px-2 py-0.5 rounded bg-[#C48E54] text-[#241D18] font-mono-tech text-xs font-bold">POD-01</span>
+        <span id="selectedPodDesc" class="text-xs sm:text-sm text-[#EAE3CF] font-medium">已锁定记忆核心</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnClearPod" type="button" onclick="clearSelectedPod()" class="px-3 py-1.5 rounded-lg border border-[#D9534F]/70 text-[#F4A6A4] text-xs font-mono-tech hover:bg-[#D9534F] hover:text-white transition cursor-pointer">
+          清除舱体数据
+        </button>
+        <button id="btnLoadPod" type="button" onclick="loadSelectedPod()" class="px-4 py-1.5 rounded-lg bg-[#72FFE6] text-[#241D18] border-2 border-[#241D18] font-bold text-xs tracking-wider hover:bg-[#E5CB9A] transition cursor-pointer">
+          接入该离心舱记忆 [载入]
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. 非阻塞 Toast 提示 -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full text-xs font-mono-tech tracking-wider bg-[#141B22]/95 text-[#72FFE6] border border-[#72FFE6]/40 shadow-lg opacity-0 pointer-events-none transition-all duration-200"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 存档数据配置 (6 座核心离心舱)
+    // =========================================================================
+    const SAVE_SLOTS = [
+      {
+        id: "POD-01",
+        empty: false,
+        zone: "废弃机械温室 · 04层",
+        status: "Boss：首席园丁·芙洛拉",
+        statusType: "boss",
+        deck: 24,
+        hp: "58/70",
+        gold: 320,
+        time: "01:42:18"
+      },
+      {
+        id: "POD-02",
+        empty: false,
+        zone: "冰封反应堆 · 07层",
+        status: "状态：精英战前",
+        statusType: "elite",
+        deck: 31,
+        hp: "42/75",
+        gold: 540,
+        time: "03:15:04"
+      },
+      {
+        id: "POD-03",
+        empty: false,
+        zone: "轨道生态穹顶 · 02层",
+        status: "状态：营地整备",
+        statusType: "camp",
+        deck: 16,
+        hp: "66/70",
+        gold: 145,
+        time: "00:38:51"
+      },
+      {
+        id: "POD-04",
+        empty: false,
+        zone: "主控核心 · 最终覆写",
+        status: "警告：高危协议",
+        statusType: "danger",
+        deck: 28,
+        hp: "19/80",
+        gold: 890,
+        time: "05:09:33"
+      },
+      {
+        id: "POD-05",
+        empty: true,
+        zone: "空白休眠舱",
+        status: "未写入记忆核心 — 可新建存档",
+        statusType: "empty"
+      },
+      {
+        id: "POD-06",
+        empty: true,
+        zone: "空白休眠舱",
+        status: "未写入记忆核心 — 可新建存档",
+        statusType: "empty"
+      }
+    ];
+
+    // =========================================================================
+    // 2. Web Audio API 轻量化机械/推进器合成音效（无外部音频依赖）
+    // =========================================================================
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playSynthSFX(type) {
+      const ac = ensureAudio();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      if (type === "unlock") {
+        // 磁力锁金属清脆解锁音
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      } else if (type === "whoosh") {
+        // 离心舱飞向镜头的低沉气动呼啸
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(110, now);
+        osc.frequency.exponentialRampToValueAtTime(280, now + 0.35);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.75);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.11, now + 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.8);
+      } else if (type === "dock") {
+        // 召回对接锁定音
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.18);
+      } else if (type === "click") {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(680, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.045);
+        gain.gain.setValueAtTime(0.045, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.055);
+      }
+    }
+
+    // =========================================================================
+    // 3. 全局状态与画布管理
+    // =========================================================================
+    const canvas = document.getElementById("sceneCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let W = 0, H = 0, DPR = 1;
+    let isGreenScreen = false;
+    const SPEED_STEPS = [0.5, 1.0, 2.0];
+    let speedIdx = 1;
+
+    // 动画状态机: IDLE | DECOUPLING | FLYING_OUT | SHOWCASE | RECALLING
+    let animState = "IDLE";
+    let stateTime = 0;
+    let ringAngle = 0.25;
+    let shipRecede = 0; // 0 = 正常主视角, 1 = 后退缩小（景深退居背景）
+    let cameraShake = 0;
+    let selectedSlotIndex = -1;
+
+    const mouse = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
+
+    // 背景元素：星尘与逆序脉络
+    let stars = [];
+    let veins = [];
+    // 特效粒子：火花、蒸汽、推进尾焰微粒、对接闪光
+    let particles = [];
+
+    // 10 座离心舱独立状态数组
+    const POD_COUNT = 10;
+    const RING_RADIUS = 132;
+    const pods = [];
+    for (let i = 0; i < POD_COUNT; i++) {
+      pods.push({
+        index: i,
+        id: `POD-${String(i + 1).padStart(2, "0")}`,
+        baseAngle: (i / POD_COUNT) * Math.PI * 2,
+        detached: false,
+        // 脱离瞬间记录的世界 2D 起点、控制点、目标点与缩放
+        sx: 0, sy: 0, sScale: 1,
+        cx: 0, cy: 0,
+        tx: 0, ty: 0, tScale: 1,
+        x: 0, y: 0, scale: 1,
+        rot: 0,
+        alpha: 1,
+        isFeatured: i < 6 // 前 6 座映射到 6 个存档终端，后 4 座向镜头外缘掠过
+      });
+    }
+
+    function initBackground() {
+      stars = [];
+      for (let i = 0; i < 95; i++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          r: 0.6 + Math.random() * 1.6,
+          a: 0.25 + Math.random() * 0.65,
+          twinkle: Math.random() * Math.PI * 2
+        });
+      }
+      veins = [];
+      for (let i = 0; i < 7; i++) {
+        const yBase = H * (0.12 + (i / 7) * 0.78);
+        veins.push({
+          yBase,
+          amp: 26 + Math.random() * 55,
+          freq: 0.002 + Math.random() * 0.0025,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.25 + Math.random() * 0.35,
+          isCyan: i % 3 === 0
+        });
+      }
+    }
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      canvas.style.width = W + "px";
+      canvas.style.height = H + "px";
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      initBackground();
+    }
+
+    window.addEventListener("mousemove", (e) => {
+      mouse.tx = e.clientX / Math.max(1, W);
+      mouse.ty = e.clientY / Math.max(1, H);
+    });
+    window.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches[0]) {
+        mouse.tx = e.touches[0].clientX / Math.max(1, W);
+        mouse.ty = e.touches[0].clientY / Math.max(1, H);
+      }
+    }, { passive: true });
+
+    // =========================================================================
+    // 4. 3D 矩阵投影系统（飞船朝向左下方，推进器位于右上方）
+    // =========================================================================
+    // 飞船局部坐标系:
+    //   X: 沿舰体纵轴 (-250 舰首指挥舱 -> 0 离心环中心 -> +300 尾部引擎)
+    //   Y: 垂直于纵轴（离心环所在平面 Y-Z）
+    //   Z: 垂直于纵轴（离心环所在平面 Y-Z）
+    function getShipTransform(t) {
+      const baseScale = Math.min(W / 980, H / 620) * (W < 640 ? 0.92 : 1.08);
+      const scale = baseScale * (1 - shipRecede * 0.26);
+
+      // 呼吸悬浮与鼠标视差
+      const bobY = Math.sin(t * 1.4) * 6 * (1 - shipRecede * 0.5);
+      const px = (mouse.x - 0.5) * 26 * (1 - shipRecede * 0.6);
+      const py = (mouse.y - 0.5) * 18 * (1 - shipRecede * 0.6);
+
+      // 主舰中心在屏幕的位置（偏右上方一点，给左下角标题留白；分离后进一步退向右上方）
+      const cx = W * (W < 640 ? 0.54 : 0.58) + shipRecede * W * 0.14 - px;
+      const cy = H * 0.49 - shipRecede * H * 0.14 + bobY - py;
+
+      // 相机微震动
+      const shakeX = cameraShake > 0 ? (Math.random() - 0.5) * cameraShake * 14 : 0;
+      const shakeY = cameraShake > 0 ? (Math.random() - 0.5) * cameraShake * 14 : 0;
+
+      return { cx: cx + shakeX, cy: cy + shakeY, scale };
+    }
+
+    // 将飞船局部 3D 坐标 (x, y, z) 旋转并投影到 2D 屏幕坐标 + 深度值 depth
+    function project3D(x, y, z, tf) {
+      // 1) 绕 Y 轴偏航 (-32deg)：让 -X(舰首) 朝向屏幕左前，+X(引擎) 朝向右后
+      const yaw = -0.56;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      let x1 = x * cy - z * sy;
+      let z1 = x * sy + z * cy;
+      let y1 = y;
+
+      // 2) 绕 Z 轴倾斜 (-24deg)：让舰首指向左下方，尾部指向右上方
+      const roll = -0.42;
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      let x2 = x1 * cr - y1 * sr;
+      let y2 = x1 * sr + y1 * cr;
+      let z2 = z1;
+
+      // 3) 绕 X 轴俯仰 (18deg)：产生俯视 2.5D 立体感
+      const pitch = 0.28;
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      let y3 = y2 * cp - z2 * sp;
+      let z3 = y2 * sp + z2 * cp;
+      let x3 = x2;
+
+      // 透视投影 (z3 越小越靠近镜头)
+      const fov = 920;
+      const persp = fov / (fov + z3);
+      return {
+        x: tf.cx + x3 * persp * tf.scale,
+        y: tf.cy + y3 * persp * tf.scale,
+        z: z3,
+        p: persp * tf.scale
+      };
+    }
+
+    // =========================================================================
+    // 5. 手绘墨线 3D 图元收集器（统一 Z-Sort 绘制）
+    // =========================================================================
+    function addQuad(list, pts3D, fill, stroke, lineW, tf, extraFn) {
+      const p2 = pts3D.map((pt) => project3D(pt[0], pt[1], pt[2], tf));
+      const avgZ = (p2[0].z + p2[1].z + p2[2].z + p2[3].z) * 0.25;
+      list.push({
+        z: avgZ,
+        draw: () => {
+          ctx.beginPath();
+          ctx.moveTo(p2[0].x, p2[0].y);
+          ctx.lineTo(p2[1].x, p2[1].y);
+          ctx.lineTo(p2[2].x, p2[2].y);
+          ctx.lineTo(p2[3].x, p2[3].y);
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = Math.max(1.2, lineW * p2[0].p);
+            ctx.lineJoin = "round";
+            ctx.stroke();
+          }
+          if (extraFn) extraFn(p2);
+        }
+      });
+    }
+
+    // 绘制 3D 圆柱/八棱柱体（舰体主轴、燃料罐、指挥舱、引擎喷口）
+    function addCylinder(list, x0, x1, r0, r1, sides, colors, tf, offsetY = 0, offsetZ = 0) {
+      for (let i = 0; i < sides; i++) {
+        const a0 = (i / sides) * Math.PI * 2;
+        const a1 = ((i + 1) / sides) * Math.PI * 2;
+        const am = (a0 + a1) * 0.5;
+
+        const y00 = offsetY + Math.cos(a0) * r0, z00 = offsetZ + Math.sin(a0) * r0;
+        const y01 = offsetY + Math.cos(a1) * r0, z01 = offsetZ + Math.sin(a1) * r0;
+        const y10 = offsetY + Math.cos(a0) * r1, z10 = offsetZ + Math.sin(a0) * r1;
+        const y11 = offsetY + Math.cos(a1) * r1, z11 = offsetZ + Math.sin(a1) * r1;
+
+        // 简易赛璐璐明暗分层（依据法线方向）
+        const shade = Math.cos(am + 0.65);
+        const fill = shade > 0.35 ? colors[0] : shade > -0.35 ? colors[1] : colors[2];
+
+        addQuad(
+          list,
+          [[x0, y00, z00], [x1, y10, z10], [x1, y11, z11], [x0, y01, z01]],
+          fill, "#241D18", 1.8, tf
+        );
+      }
+    }
+
+    // 绘制单个 3D 离心舱模块（沿环角度 angle 定位，带明暗面、舱门与微光视窗）
+    function addCentrifugePod(list, angle, tf, podIdx) {
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      // 舱体局部基底：径向 R = (0, ca, sa), 切向 T = (0, -sa, ca), 轴向 X = (1, 0, 0)
+      const hx = 22, hr = 20, ht = 21;
+      const baseR = RING_RADIUS;
+
+      function toLocal(lx, lr, lt) {
+        const rr = baseR + lr;
+        return [lx, ca * rr - sa * lt, sa * rr + ca * lt];
+      }
+
+      const v = [
+        toLocal(-hx, -hr, -ht), toLocal(hx, -hr, -ht),
+        toLocal(hx, hr, -ht),   toLocal(-hx, hr, -ht),
+        toLocal(-hx, -hr, ht),  toLocal(hx, -hr, ht),
+        toLocal(hx, hr, ht),    toLocal(-hx, hr, ht)
+      ];
+
+      const faces = [
+        { idx: [0, 1, 2, 3], col: "#CFC5AD", hasWindow: false },
+        { idx: [4, 5, 6, 7], col: "#EAE3CF", hasWindow: true },
+        { idx: [0, 4, 7, 3], col: "#EAE3CF", hasWindow: true }, // 朝向舰首面
+        { idx: [1, 5, 6, 2], col: "#9E947E", hasWindow: false }, // 朝向尾部面
+        { idx: [3, 2, 6, 7], col: "#F2ECD9", hasWindow: false }, // 外圈顶面
+        { idx: [0, 1, 5, 4], col: "#8E846E", hasWindow: false }  // 内圈底面
+      ];
+
+      faces.forEach((f) => {
+        const pts = f.idx.map((k) => v[k]);
+        addQuad(list, pts, f.col, "#241D18", 2.0, tf, f.hasWindow ? (p2) => {
+          // 在舱体可见面上绘制微型暗色检修口与青/琥珀色视窗
+          const mx = (p2[0].x + p2[1].x + p2[2].x + p2[3].x) * 0.25;
+          const my = (p2[0].y + p2[1].y + p2[2].y + p2[3].y) * 0.25;
+          const s = 4.2 * p2[0].p;
+          ctx.fillStyle = "#2E383F";
+          ctx.fillRect(mx - s, my - s * 0.65, s * 2, s * 1.3);
+          ctx.fillStyle = podIdx < 4 ? "#72FFE6" : "#E5CB9A";
+          ctx.fillRect(mx - s * 0.65, my - s * 0.25, s * 1.3, s * 0.5);
+        } : null);
+      });
+    }
+
+    // =========================================================================
+    // 6. 组装整艘世代飞船（尾部引擎 + 散热翼 + 中央旋转离心环 + 前部指挥舰桥）
+    // =========================================================================
+    function buildAndDrawShip(t) {
+      const tf = getShipTransform(t);
+      const drawList = [];
+
+      // ---------- A. 尾部推进器与青白色等离子尾焰 (x: +250 ~ +335) ----------
+      const nozzleOffsets = [
+        [0, 0], [0, 26], [0, -26], [24, 13], [24, -13], [-24, 13], [-24, -13]
+      ];
+      nozzleOffsets.forEach(([oy, oz], idx) => {
+        // 引擎喷口锥体
+        addCylinder(drawList, 245, 286, 12, 16, 6, ["#8C867A", "#5A5852", "#34322E"], tf, oy, oz);
+        // 动态闪烁等离子尾焰
+        const flameLen = 48 + Math.sin(t * 22 + idx * 1.7) * 14 + (animState === "DECOUPLING" ? 18 : 0);
+        const pStart = project3D(286, oy, oz, tf);
+        const pEnd = project3D(286 + flameLen, oy, oz, tf);
+        drawList.push({
+          z: pStart.z + 8,
+          draw: () => {
+            const grad = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+            grad.addColorStop(0, "rgba(235, 255, 252, 0.95)");
+            grad.addColorStop(0.35, "rgba(114, 255, 230, 0.78)");
+            grad.addColorStop(1, "rgba(60, 200, 200, 0)");
+            ctx.beginPath();
+            ctx.moveTo(pStart.x, pStart.y);
+            ctx.lineTo(pEnd.x, pEnd.y);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = Math.max(4, 16 * pStart.p);
+            ctx.lineCap = "round";
+            ctx.stroke();
+          }
+        });
+      });
+
+      // ---------- B. 6 片风化青铜/红铜散热翼 (x: +195 ~ +245) ----------
+      addCylinder(drawList, 190, 248, 38, 36, 8, ["#EAE3CF", "#CFC5AD", "#9E947E"], tf);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.35;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rIn = 38, rOut = 128;
+        const pts = [
+          [202, ca * rIn - sa * 14, sa * rIn + ca * 14],
+          [238, ca * rIn - sa * 14, sa * rIn + ca * 14],
+          [246, ca * rOut - sa * 20, sa * rOut + ca * 20],
+          [196, ca * rOut - sa * 20, sa * rOut + ca * 20]
+        ];
+        const shade = ca > 0 ? "#C48E54" : "#9A6838";
+        addQuad(drawList, pts, shade, "#241D18", 2.0, tf, (p2) => {
+          // 散热翼内部手绘分节线
+          ctx.beginPath();
+          for (let k = 1; k <= 3; k++) {
+            const u = k / 4;
+            const sx = p2[0].x + (p2[3].x - p2[0].x) * u;
+            const sy = p2[0].y + (p2[3].y - p2[0].y) * u;
+            const ex = p2[1].x + (p2[2].x - p2[1].x) * u;
+            const ey = p2[1].y + (p2[2].y - p2[1].y) * u;
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(ex, ey);
+          }
+          ctx.strokeStyle = "rgba(36, 29, 24, 0.55)";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+      }
+
+      // ---------- C. 后部脊柱与簇状圆柱燃料罐 + 蓝色太阳能板 (x: +45 ~ +190) ----------
+      addCylinder(drawList, 35, 192, 22, 22, 8, ["#9E947E", "#7B7361", "#575145"], tf);
+      const tankAngles = [0.4, 1.9, 3.5, 5.0];
+      tankAngles.forEach((ta) => {
+        addCylinder(drawList, 72, 168, 17, 17, 7, ["#EAE3CF", "#CFC5AD", "#9E947E"], tf, Math.cos(ta) * 32, Math.sin(ta) * 32);
+      });
+      // 后部两片深蓝太阳能板
+      [-1, 1].forEach((side) => {
+        const pts = [
+          [92, side * 34, 18], [164, side * 34, 18],
+          [164, side * 34, 58], [92, side * 34, 58]
+        ];
+        addQuad(drawList, pts, "#3F5E88", "#241D18", 1.8, tf);
+      });
+
+      // ---------- D. 中央旋转离心环组件 (x = 0) ----------
+      // 中央八角对接轮毂
+      addCylinder(drawList, -26, 26, 34, 34, 8, ["#EAE3CF", "#CFC5AD", "#9E947E"], tf);
+
+      // 8 根橄榄灰桁架辐条 (Spokes)
+      const spokeCount = 8;
+      for (let i = 0; i < spokeCount; i++) {
+        const a = ringAngle + (i / spokeCount) * Math.PI * 2;
+        const pIn = project3D(0, Math.cos(a) * 32, Math.sin(a) * 32, tf);
+        const pOut = project3D(0, Math.cos(a) * (RING_RADIUS - 14), Math.sin(a) * (RING_RADIUS - 14), tf);
+        drawList.push({
+          z: (pIn.z + pOut.z) * 0.5,
+          draw: () => {
+            ctx.beginPath();
+            ctx.moveTo(pIn.x, pIn.y);
+            ctx.lineTo(pOut.x, pOut.y);
+            ctx.strokeStyle = "#241D18";
+            ctx.lineWidth = Math.max(4, 11 * pIn.p);
+            ctx.lineCap = "round";
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(pIn.x, pIn.y);
+            ctx.lineTo(pOut.x, pOut.y);
+            ctx.strokeStyle = "#676E5B";
+            ctx.lineWidth = Math.max(2.2, 6.5 * pIn.p);
+            ctx.stroke();
+          }
+        });
+      }
+
+      // 10 段外环桁架连接梁 + 3 片环装蓝色太阳能翼
+      for (let i = 0; i < POD_COUNT; i++) {
+        const a0 = ringAngle + (i / POD_COUNT) * Math.PI * 2;
+        const a1 = ringAngle + ((i + 1) / POD_COUNT) * Math.PI * 2;
+        const p0 = project3D(0, Math.cos(a0) * RING_RADIUS, Math.sin(a0) * RING_RADIUS, tf);
+        const p1 = project3D(0, Math.cos(a1) * RING_RADIUS, Math.sin(a1) * RING_RADIUS, tf);
+
+        drawList.push({
+          z: (p0.z + p1.z) * 0.5,
+          draw: () => {
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.strokeStyle = "#241D18";
+            ctx.lineWidth = Math.max(3.5, 9 * p0.p);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.strokeStyle = "#5B6350";
+            ctx.lineWidth = Math.max(2, 5 * p0.p);
+            ctx.stroke();
+          }
+        });
+
+        // 3 片突出环外的钴蓝色太阳能翼
+        if (i === 1 || i === 4 || i === 8) {
+          const sa = a0 + 0.31;
+          const ca = Math.cos(sa), ssa = Math.sin(sa);
+          const pts = [
+            [-14, ca * (RING_RADIUS + 8), ssa * (RING_RADIUS + 8)],
+            [14,  ca * (RING_RADIUS + 8), ssa * (RING_RADIUS + 8)],
+            [14,  ca * (RING_RADIUS + 68), ssa * (RING_RADIUS + 68)],
+            [-14, ca * (RING_RADIUS + 68), ssa * (RING_RADIUS + 68)]
+          ];
+          addQuad(drawList, pts, "#3F5E88", "#241D18", 1.8, tf, (p2) => {
+            ctx.beginPath();
+            ctx.moveTo((p2[0].x + p2[1].x) * 0.5, (p2[0].y + p2[1].y) * 0.5);
+            ctx.lineTo((p2[2].x + p2[3].x) * 0.5, (p2[2].y + p2[3].y) * 0.5);
+            ctx.strokeStyle = "rgba(234, 227, 207, 0.45)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          });
+        }
+
+        // 未脱离的离心舱继续随环 3D 旋转并参与深度排序
+        const pod = pods[i];
+        if (!pod.detached) {
+          addCentrifugePod(drawList, a0, tf, i);
+          // 记录当前屏幕投影位置，便于点击“读取存档”时无缝脱离
+          const proj = project3D(0, Math.cos(a0) * RING_RADIUS, Math.sin(a0) * RING_RADIUS, tf);
+          pod.x = proj.x;
+          pod.y = proj.y;
+          pod.scale = proj.p;
+        }
+      }
+
+      // ---------- E. 前部指挥舰桥模块 (x: -28 ~ -215，最靠近镜头) ----------
+      addCylinder(drawList, -125, -28, 30, 26, 8, ["#EAE3CF", "#CFC5AD", "#9E947E"], tf);
+      addCylinder(drawList, -198, -125, 24, 30, 8, ["#EAE3CF", "#CFC5AD", "#9E947E"], tf);
+      // 舰首前端光学核心罩
+      addCylinder(drawList, -216, -198, 15, 24, 8, ["#72FFE6", "#3F5E88", "#24374F"], tf);
+
+      // 舰首双天线与 3 个抛物面雷达盘
+      const ant1a = project3D(-212, -8, 6, tf), ant1b = project3D(-262, -12, 10, tf);
+      const ant2a = project3D(-212, 8, -4, tf), ant2b = project3D(-256, 12, -8, tf);
+      drawList.push({
+        z: ant1b.z - 20,
+        draw: () => {
+          ctx.strokeStyle = "#241D18";
+          ctx.lineWidth = Math.max(1.8, 2.8 * ant1a.p);
+          ctx.beginPath();
+          ctx.moveTo(ant1a.x, ant1a.y); ctx.lineTo(ant1b.x, ant1b.y);
+          ctx.moveTo(ant2a.x, ant2a.y); ctx.lineTo(ant2b.x, ant2b.y);
+          ctx.stroke();
+        }
+      });
+
+      // 3 个小型抛物面雷达天线
+      [[-158, -32, 12], [-185, -28, -16], [-135, 32, 16]].forEach(([rx, ry, rz]) => {
+        const pBase = project3D(rx, ry * 0.65, rz * 0.65, tf);
+        const pDish = project3D(rx, ry * 1.15, rz * 1.15, tf);
+        drawList.push({
+          z: pDish.z,
+          draw: () => {
+            ctx.beginPath();
+            ctx.moveTo(pBase.x, pBase.y);
+            ctx.lineTo(pDish.x, pDish.y);
+            ctx.strokeStyle = "#241D18";
+            ctx.lineWidth = 2.2 * pDish.p;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.ellipse(pDish.x, pDish.y, 11 * pDish.p, 7 * pDish.p, -0.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#EAE3CF";
+            ctx.fill();
+            ctx.strokeStyle = "#241D18";
+            ctx.lineWidth = 1.8 * pDish.p;
+            ctx.stroke();
+          }
+        });
+      });
+
+      // 按深度由远到近排序绘制 (Painter's Algorithm)
+      drawList.sort((a, b) => b.z - a.z);
+      for (let i = 0; i < drawList.length; i++) {
+        drawList[i].draw();
+      }
+    }
+
+    // =========================================================================
+    // 7. 脱离后飞向主视角的独立 3D 离心舱绘制（手绘奶油白+墨线+RCS喷射）
+    // =========================================================================
+    function drawDetachedPods() {
+      // 按缩放大小排序，大的（更近的）后画
+      const detachedList = pods.filter((p) => p.detached && p.alpha > 0.02).sort((a, b) => a.scale - b.scale);
+
+      detachedList.forEach((p) => {
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+
+        const w = 135 * p.scale;
+        const h = 92 * p.scale;
+
+        // 速度感尾迹线
+        if (animState === "FLYING_OUT" || animState === "RECALLING") {
+          ctx.beginPath();
+          ctx.moveTo(-w * 0.6, 0);
+          ctx.lineTo(-w * 1.35, -h * 0.25);
+          ctx.strokeStyle = "rgba(114, 255, 230, 0.35)";
+          ctx.lineWidth = Math.max(1.5, 3.5 * p.scale);
+          ctx.stroke();
+        }
+
+        // 外阴影
+        ctx.fillStyle = "rgba(12, 16, 22, 0.45)";
+        ctx.beginPath();
+        ctx.roundRect(-w / 2 + 5, -h / 2 + 6, w, h, 8 * p.scale);
+        ctx.fill();
+
+        // 舱体主壳（奶油白手绘质感）
+        const grad = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+        grad.addColorStop(0, "#F0E9D8");
+        grad.addColorStop(0.6, "#D6CCB5");
+        grad.addColorStop(1, "#B8AE96");
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = "#241D18";
+        ctx.lineWidth = Math.max(1.8, 2.6 * p.scale);
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, 8 * p.scale);
+        ctx.fill();
+        ctx.stroke();
+
+        // 内部暗色终端屏幕
+        ctx.fillStyle = "#141B22";
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.4, -h * 0.32, w * 0.8, h * 0.58, 4 * p.scale);
+        ctx.fill();
+        ctx.stroke();
+
+        // 屏幕发光横条与编号
+        ctx.fillStyle = p.isFeatured ? "#72FFE6" : "#C48E54";
+        ctx.fillRect(-w * 0.33, -h * 0.2, w * 0.42, Math.max(2, 4 * p.scale));
+        ctx.fillStyle = "rgba(229, 203, 154, 0.7)";
+        ctx.fillRect(-w * 0.33, -h * 0.04, w * 0.62, Math.max(1.5, 3 * p.scale));
+
+        if (p.scale > 0.55) {
+          ctx.fillStyle = "#241D18";
+          ctx.font = `700 ${Math.round(11 * p.scale)}px "JetBrains Mono", monospace`;
+          ctx.fillText(p.id, -w * 0.4, -h * 0.37);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    // =========================================================================
+    // 8. 粒子系统（磁力锁火花、蒸汽爆裂、RCS 喷射、对接闪光）
+    // =========================================================================
+    function spawnBurst(x, y, count, colorA, colorB, speed = 3.5) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = (0.4 + Math.random() * 0.9) * speed;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v,
+          life: 0.45 + Math.random() * 0.45,
+          maxLife: 0.9,
+          r: 1.8 + Math.random() * 3.2,
+          color: Math.random() > 0.45 ? colorA : colorB
+        });
+      }
+    }
+
+    function updateAndDrawParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * (dt * 60);
+        p.y += p.vy * (dt * 60);
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * alpha, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = alpha;
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // =========================================================================
+    // 9. 背景绘制：深空逆序脉络 vs 绿幕检视 (#00FF00)
+    // =========================================================================
+    function drawBackground(t) {
+      if (isGreenScreen) {
+        ctx.fillStyle = "#00FF00";
+        ctx.fillRect(0, 0, W, H);
+        return;
+      }
+
+      // 深邃暗石板靛蓝太空渐变
+      const bgGrad = ctx.createRadialGradient(W * 0.62, H * 0.45, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.85);
+      bgGrad.addColorStop(0, "#19222E");
+      bgGrad.addColorStop(0.55, "#111720");
+      bgGrad.addColorStop(1, "#0B0E14");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // 远景微光星点
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const a = s.a * (0.65 + 0.35 * Math.sin(t * 1.6 + s.twinkle));
+        ctx.fillStyle = `rgba(234, 227, 207, ${a.toFixed(2)})`;
+        ctx.fillRect(s.x, s.y, s.r, s.r);
+      }
+
+      // 流动的「逆序脉络」(Reverse Veins) 有机-科技能量丝线
+      ctx.save();
+      for (let i = 0; i < veins.length; i++) {
+        const v = veins[i];
+        ctx.beginPath();
+        for (let x = 0; x <= W; x += 28) {
+          const y = v.yBase + Math.sin(x * v.freq + t * v.speed + v.phase) * v.amp;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = v.isCyan ? "rgba(114, 255, 230, 0.085)" : "rgba(196, 142, 84, 0.095)";
+        ctx.lineWidth = v.isCyan ? 1.5 : 2.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 10. 离心舱分离与召回动画状态机控制
+    // =========================================================================
+    function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
+    function easeInOutCubic(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+
+    function showBanner(text, show = true) {
+      const el = document.getElementById("telemetryBanner");
+      el.textContent = text;
+      el.style.opacity = show ? "1" : "0";
+    }
+
+    function startDecoupleSequence() {
+      if (animState !== "IDLE") return;
+      animState = "DECOUPLING";
+      stateTime = 0;
+      cameraShake = 0.65;
+      playSynthSFX("unlock");
+
+      document.getElementById("titleUI").classList.add("hidden-ui");
+      showBanner("正在解除离心舱磁力锁... // DECOUPLING PODS", true);
+
+      // 在所有 10 个离心舱连接点触发磁力锁解锁火花与蒸汽
+      pods.forEach((p) => {
+        spawnBurst(p.x, p.y, 12, "#72FFE6", "#E5CB9A", 3.2);
+      });
+    }
+
+    function launchDetachedPods() {
+      animState = "FLYING_OUT";
+      stateTime = 0;
+      playSynthSFX("whoosh");
+
+      // 计算 6 个存档终端的目标中心点（3列×2行，响应式适配）
+      const cols = W < 640 ? 1 : W < 1024 ? 2 : 3;
+      const rows = Math.ceil(6 / cols);
+      const gridW = Math.min(W - 60, 1080);
+      const gridH = Math.min(H * 0.58, 440);
+      const startX = (W - gridW) * 0.5 + gridW / (cols * 2);
+      const startY = H * 0.5 - gridH * 0.5 + gridH / (rows * 2);
+
+      pods.forEach((p, idx) => {
+        p.detached = true;
+        p.sx = p.x;
+        p.sy = p.y;
+        p.sScale = Math.max(0.35, p.scale * 0.55);
+        p.alpha = 1;
+
+        if (p.isFeatured) {
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          p.tx = startX + col * (gridW / cols);
+          p.ty = startY + row * (gridH / rows);
+          p.tScale = W < 640 ? 1.35 : 1.75;
+          // 弯曲的 3D 飞掠控制点
+          p.cx = (p.sx + p.tx) * 0.5 + (col - 1) * 90;
+          p.cy = (p.sy + p.ty) * 0.5 - 80 + (row === 0 ? -40 : 40);
+        } else {
+          // 其余 4 个背景舱沿大透视弧线飞出镜头边缘
+          const dirAngle = p.baseAngle + ringAngle;
+          p.tx = W * 0.5 + Math.cos(dirAngle) * W * 0.95;
+          p.ty = H * 0.5 + Math.sin(dirAngle) * H * 0.95;
+          p.tScale = 2.4;
+          p.cx = (p.sx + p.tx) * 0.5;
+          p.cy = (p.sy + p.ty) * 0.5 - 60;
+        }
+        // RCS 姿态推进器小喷发
+        spawnBurst(p.sx, p.sy, 8, "#E5CB9A", "#72FFE6", 2.4);
+      });
+    }
+
+    function startRecallSequence() {
+      if (animState !== "SHOWCASE") return;
+      animState = "RECALLING";
+      stateTime = 0;
+      selectedSlotIndex = -1;
+      updateActionBar();
+      playSynthSFX("whoosh");
+
+      document.getElementById("saveShowcase").classList.add("hidden-showcase");
+      showBanner("正在召回离心舱并重新对接... // RE-DOCKING PODS", true);
+
+      // 将当前目标位置设为起点，准备飞回旋转中的主舰环
+      pods.forEach((p) => {
+        p.sx = p.tx;
+        p.sy = p.ty;
+        p.sScale = p.tScale;
+        p.alpha = p.isFeatured ? 1 : 0.65;
+      });
+    }
+
+    // =========================================================================
+    // 11. 主动画循环 (60fps)
+    // =========================================================================
+    let lastTime = 0;
+
+    function animate(now) {
+      const dt = Math.min(0.05, (now - lastTime) * 0.001 || 0.016);
+      lastTime = now;
+      const t = now * 0.001;
+
+      mouse.x += (mouse.tx - mouse.x) * 0.07;
+      mouse.y += (mouse.ty - mouse.y) * 0.07;
+      if (cameraShake > 0) cameraShake = Math.max(0, cameraShake - dt * 1.8);
+
+      // 离心环持续自转（分离后空桁架环减速缓转）
+      const rotSpeed = SPEED_STEPS[speedIdx] * (animState === "SHOWCASE" || animState === "FLYING_OUT" ? 0.35 : 0.68);
+      ringAngle += dt * rotSpeed;
+
+      // 状态机推进
+      if (animState === "DECOUPLING") {
+        stateTime += dt;
+        if (stateTime >= 0.45) {
+          launchDetachedPods();
+        }
+      } else if (animState === "FLYING_OUT") {
+        stateTime += dt;
+        const u = Math.min(1, stateTime / 1.0);
+        const e = easeOutCubic(u);
+        shipRecede = e;
+
+        pods.forEach((p) => {
+          const inv = 1 - e;
+          p.x = inv * inv * p.sx + 2 * inv * e * p.cx + e * e * p.tx;
+          p.y = inv * inv * p.sy + 2 * inv * e * p.cy + e * e * p.ty;
+          p.scale = p.sScale + (p.tScale - p.sScale) * e;
+          p.rot = (1 - e) * (p.index % 2 === 0 ? 0.45 : -0.45);
+          if (!p.isFeatured) p.alpha = Math.max(0, 1 - u * 1.2);
+          else p.alpha = u > 0.82 ? Math.max(0, 1 - (u - 0.82) / 0.18) : 1;
+        });
+
+        if (u >= 1) {
+          animState = "SHOWCASE";
+          showBanner("", false);
+          document.getElementById("saveShowcase").classList.remove("hidden-showcase");
+        }
+      } else if (animState === "RECALLING") {
+        stateTime += dt;
+        const u = Math.min(1, stateTime / 1.05);
+        const e = easeInOutCubic(u);
+        shipRecede = 1 - e;
+
+        const tf = getShipTransform(t);
+        pods.forEach((p) => {
+          const curAngle = ringAngle + p.baseAngle;
+          const dest = project3D(0, Math.cos(curAngle) * RING_RADIUS, Math.sin(curAngle) * RING_RADIUS, tf);
+          const inv = 1 - e;
+          p.x = inv * inv * p.sx + 2 * inv * e * p.cx + e * e * dest.x;
+          p.y = inv * inv * p.sy + 2 * inv * e * p.cy + e * e * dest.y;
+          p.scale = p.sScale + (dest.p * 0.55 - p.sScale) * e;
+          p.rot = e * 0.25;
+          p.alpha = p.isFeatured ? 1 : Math.min(1, u * 1.4);
+        });
+
+        if (u >= 1) {
+          animState = "IDLE";
+          shipRecede = 0;
+          playSynthSFX("dock");
+          showBanner("", false);
+          const tfEnd = getShipTransform(t);
+          pods.forEach((p) => {
+            p.detached = false;
+            const curAngle = ringAngle + p.baseAngle;
+            const dest = project3D(0, Math.cos(curAngle) * RING_RADIUS, Math.sin(curAngle) * RING_RADIUS, tfEnd);
+            spawnBurst(dest.x, dest.y, 10, "#72FFE6", "#FFFFFF", 2.5);
+          });
+          document.getElementById("titleUI").classList.remove("hidden-ui");
+        }
+      }
+
+      // 渲染帧
+      drawBackground(t);
+
+      // 飞船在 SHOWCASE 状态轻微暗化以突出前景存档终端
+      ctx.save();
+      if (!isGreenScreen && shipRecede > 0.05) {
+        ctx.globalAlpha = 1 - shipRecede * 0.42;
+      }
+      buildAndDrawShip(t);
+      ctx.restore();
+
+      if (animState === "FLYING_OUT" || animState === "RECALLING") {
+        drawDetachedPods();
+      }
+
+      updateAndDrawParticles(dt);
+
+      requestAnimationFrame(animate);
+    }
+
+    // =========================================================================
+    // 12. 存档终端卡片渲染与交互
+    // =========================================================================
+    function renderSaveCards() {
+      const grid = document.getElementById("podGrid");
+      grid.innerHTML = SAVE_SLOTS.map((slot, idx) => {
+        const isSel = idx === selectedSlotIndex;
+        if (slot.empty) {
+          return `
+            <div onclick="selectPod(${idx})" class="pod-card empty-pod p-4 ${isSel ? "selected" : ""}">
+              <span class="rivet top-2 left-2"></span><span class="rivet top-2 right-2"></span>
+              <span class="rivet bottom-2 left-2"></span><span class="rivet bottom-2 right-2"></span>
+              <div class="flex items-center justify-between mb-2 pl-2 pr-2">
+                <span class="font-mono-tech text-xs font-bold tracking-wider">${slot.id}</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-[#8E846E] border border-[#241D18]"></span>
+              </div>
+              <div class="pod-screen p-4 h-36 flex flex-col items-center justify-center text-center gap-2">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#9E947E" stroke-width="1.8">
+                  <rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 2"/>
+                  <path d="M12 8v8M8 12h8" stroke-linecap="round"/>
+                </svg>
+                <div class="font-serif-title text-sm text-[#CFC5AD]">${slot.zone}</div>
+                <div class="font-mono-tech text-[10px] text-[#9E947E]">${slot.status}</div>
+              </div>
+            </div>
+          `;
+        }
+
+        const badgeColor =
+          slot.statusType === "danger" ? "text-[#FF7A70]" :
+          slot.statusType === "boss" ? "text-[#F5C16C]" :
+          slot.statusType === "elite" ? "text-[#72FFE6]" : "text-[#A7E8A0]";
+
+        return `
+          <div onclick="selectPod(${idx})" class="pod-card p-4 ${isSel ? "selected" : ""}">
+            <span class="rivet top-2 left-2"></span><span class="rivet top-2 right-2"></span>
+            <span class="rivet bottom-2 left-2"></span><span class="rivet bottom-2 right-2"></span>
+
+            <div class="flex items-center justify-between mb-2 px-2">
+              <div class="flex items-center gap-2">
+                <span class="font-mono-tech text-xs font-bold tracking-wider">${slot.id}</span>
+                <span class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-[#241D18]/15">存档 0${idx + 1}</span>
+              </div>
+              <span class="w-2.5 h-2.5 rounded-full bg-[#72FFE6] border border-[#241D18] shadow-[0_0_8px_#72FFE6]"></span>
+            </div>
+
+            <div class="pod-screen p-3.5 h-36 flex flex-col justify-between">
+              <div>
+                <div class="font-serif-title font-bold text-sm text-[#F2E8D5] tracking-wide">${slot.zone}</div>
+                <div class="mt-1 font-mono-tech text-[11px] ${badgeColor}">${slot.status}</div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10 font-mono-tech text-[11px]">
+                <div class="flex items-center gap-1 text-[#CFC5AD]">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#E5CB9A" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h4"/></svg>
+                  <span>${slot.deck}张</span>
+                </div>
+                <div class="flex items-center gap-1 text-[#FF8A80]">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="#E06253" stroke="#241D18" stroke-width="1.5"><path d="M12 21s-7-4.5-9-9.5C1.5 7.5 4.5 4 8 4c2 0 3.2 1 4 2.2C12.8 5 14 4 16 4c3.5 0 6.5 3.5 5 7.5-2 5-9 9.5-9 9.5z"/></svg>
+                  <span>${slot.hp}</span>
+                </div>
+                <div class="flex items-center gap-1 text-[#F5C16C]">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#F5C16C" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 10h6"/></svg>
+                  <span>${slot.gold}</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between text-[10px] font-mono-tech text-[#9E947E]">
+                <span>SYNC: OK</span>
+                <span>时长 ${slot.time}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function selectPod(idx) {
+      playSynthSFX("click");
+      selectedSlotIndex = idx;
+      renderSaveCards();
+      updateActionBar();
+    }
+
+    function updateActionBar() {
+      const bar = document.getElementById("actionBar");
+      if (selectedSlotIndex < 0) {
+        bar.classList.add("opacity-0", "translate-y-4");
+        return;
+      }
+      const slot = SAVE_SLOTS[selectedSlotIndex];
+      document.getElementById("selectedPodTag").textContent = slot.id;
+      document.getElementById("selectedPodDesc").textContent = slot.empty
+        ? "空白休眠舱 — 点击右侧按钮可写入新航程"
+        : `${slot.zone} (${slot.status})`;
+      document.getElementById("btnLoadPod").textContent = slot.empty ? "写入新航程 [新建]" : "接入该离心舱记忆 [载入]";
+      document.getElementById("btnClearPod").style.display = slot.empty ? "none" : "inline-block";
+      bar.classList.remove("opacity-0", "translate-y-4");
+    }
+
+    function loadSelectedPod() {
+      if (selectedSlotIndex < 0) return;
+      const slot = SAVE_SLOTS[selectedSlotIndex];
+      playSynthSFX("dock");
+      showToast(slot.empty
+        ? `已激活 ${slot.id} 休眠舱，正在初始化全新牌组...`
+        : `正在跃迁接入 ${slot.id} // ${slot.zone}...`
+      );
+    }
+
+    function clearSelectedPod() {
+      if (selectedSlotIndex < 0) return;
+      const slot = SAVE_SLOTS[selectedSlotIndex];
+      playSynthSFX("unlock");
+      SAVE_SLOTS[selectedSlotIndex] = {
+        id: slot.id,
+        empty: true,
+        zone: "空白休眠舱",
+        status: "未写入记忆核心 — 可新建存档",
+        statusType: "empty"
+      };
+      renderSaveCards();
+      updateActionBar();
+      showToast(`已清除 ${slot.id} 舱体记忆数据`);
+    }
+
+    // =========================================================================
+    // 13. 顶部迷你控制条交互
+    // =========================================================================
+    function toggleBackgroundMode() {
+      isGreenScreen = !isGreenScreen;
+      document.body.classList.toggle("green-screen", isGreenScreen);
+      const btn = document.getElementById("btnBgMode");
+      btn.textContent = isGreenScreen ? "背景: 绿幕检视" : "背景: 深空脉络";
+      btn.classList.toggle("active", isGreenScreen);
+      playSynthSFX("click");
+    }
+
+    function cycleRotSpeed() {
+      speedIdx = (speedIdx + 1) % SPEED_STEPS.length;
+      document.getElementById("btnSpeed").textContent = `转速: ${SPEED_STEPS[speedIdx].toFixed(1)}x`;
+      playSynthSFX("click");
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById("btnSound");
+      btn.textContent = soundEnabled ? "音效: 开" : "音效: 关";
+      btn.classList.toggle("active", soundEnabled);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.opacity = "1";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.opacity = "0"; }, 2400);
+    }
+
+    window.addEventListener("resize", resize);
+
+    window.onload = function () {
+      resize();
+      renderSaveCards();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
