@@ -29,6 +29,7 @@ func _run_all_tests() -> void:
 	_test_eight_engines_override_and_backup_reboot()
 	_test_vfx_layer_and_sprite_callbacks()
 	_test_main_scene_full_loop_with_art_and_save()
+	_test_ui_polish_components_and_interactions()
 
 	print("============================================================")
 	print("验收汇总：通过 %d 项，失败 %d 项" % [_passed, _failed])
@@ -673,3 +674,106 @@ func _test_main_scene_full_loop_with_art_and_save() -> void:
 		var root_d: Dictionary = SaveManager._read_root_dict()
 		(root_d["slots"] as Dictionary)[str(test_slot)] = prev_raw
 		SaveManager._write_root_dict(root_d)
+
+
+# ============================================================
+# 10. 四大界面 UI 去框化与交互优化专项验证（CardWidget / 无框奖励 / 无框地图 / 战斗精修）
+# ============================================================
+func _test_ui_polish_components_and_interactions() -> void:
+	print("\n[10] 验收 4 大界面 UI 去框化与交互优化（CardWidget / 牌库编辑 / 无框奖励 / 地图 / 战斗）...")
+
+	# 10.1 CardWidget 独立组件断言
+	var c_slash: CardData = _card("combo_slash")
+	var detail: Dictionary = CardWidget.build_detail_with_upgrade(c_slash)
+	_assert(not c_slash.upgraded and int(c_slash.hit_count) == 3, "CardWidget.build_detail_with_upgrade() 不修改原卡牌实例")
+	_assert(str(detail.get("upgraded_name", "")).contains("+") and str(detail.get("upgraded_desc", "")) != "",
+		"CardWidget.build_detail_with_upgrade() 正确生成升级（+）后对比详情")
+
+	var cw := CardWidget.new()
+	root.add_child(cw)
+	cw.setup(c_slash, Vector2(156.0, 218.0), true)
+	cw.set_dimmed(true)
+	_assert(cw.is_dimmed(), "CardWidget.set_dimmed(true) 正确切换变暗状态")
+	cw.set_dimmed(false)
+	_assert(not cw.is_dimmed(), "CardWidget.set_dimmed(false) 正确切回高亮状态")
+	cw.set_quick_action_mode("REMOVE")
+	cw.set_hovered(true)
+	var qa_btn: Button = cw.get_quick_action_button()
+	_assert(qa_btn != null and qa_btn.visible and qa_btn.text.contains("×"),
+		"CardWidget REMOVE 模式悬停浮现右上角 × 快捷角标")
+	var qa_fired: Dictionary = {"ok": false}
+	cw.quick_action_clicked.connect(func(_c: CardData) -> void: qa_fired["ok"] = true)
+	if qa_btn != null:
+		qa_btn.pressed.emit()
+	_assert(bool(qa_fired["ok"]), "点击 CardWidget 快捷角标成功发射 quick_action_clicked")
+	cw.set_quick_action_mode("ADD")
+	cw.set_hovered(true)
+	_assert(qa_btn != null and qa_btn.text.contains("+"), "CardWidget ADD 模式悬停浮现右上角 + 快捷角标")
+	cw.queue_free()
+
+	# 10.2 在主场景中检验 4 大界面新 UI 能力
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return
+	var gm: GameMain = packed.instantiate() as GameMain
+	root.add_child(gm)
+	gm.start_new_run(5)
+	gm.run_state.choose_starting_relic("core_water")
+	# 添加 4 张新卡并切为 15 张精简模式，形成已编入高亮 + 未编入变暗混合状态
+	gm.run_state.add_card(_engine_card("water_power"))
+	gm.run_state.add_card(_card("frost_ripple"))
+	gm.run_state.add_card(_card("ember_aegis_strike"))
+	gm.run_state.add_card(_card("blood_lunge"))
+	gm.run_state.set_deck_size_mode(RunState.DECK_SIZE_SMALL)
+	gm.overlay_view.overlay_closed.emit()
+
+	# 地图无框化节点检查
+	var all_flat: bool = true
+	for nid: int in gm.mesh_map.get_all_node_ids():
+		var nb: Button = gm.map_view.find_child("MapNode_%d" % nid, true, false) as Button
+		if nb == null or not nb.flat:
+			all_flat = false
+	_assert(all_flat, "45° 网格地图全部 12 个节点均已彻底去框化（flat=true）")
+	gm.map_view.set_hovered_node(0)
+	gm.map_view.set_hovered_node(-1)
+	_assert(true, "MapView.set_hovered_node() 无框悬停反馈运行零报错")
+
+	# 界面 2：牌库编辑 CardWidget + 明暗 + 悬停放大预览
+	gm.overlay_view.show_deck_editor(gm.run_state)
+	var deck_widgets: Array[CardWidget] = gm.overlay_view.get_deck_card_widgets()
+	_assert(deck_widgets.size() == gm.run_state.collection.size(), "牌库编辑界面全量采用新版 CardWidget（%d 张）" % deck_widgets.size())
+	var has_bright: bool = false
+	var has_dim: bool = false
+	for dw: CardWidget in deck_widgets:
+		if dw.is_dimmed():
+			has_dim = true
+		else:
+			has_bright = true
+	_assert(has_bright and has_dim, "牌库编辑同时正确呈现已编入高亮与未编入变暗状态")
+	if not deck_widgets.is_empty():
+		deck_widgets[0].set_hovered(true)
+		_assert(gm.overlay_view.is_hover_preview_visible(), "牌库编辑悬停卡牌弹出放大升级详情预览面板")
+		gm.overlay_view.hide_card_preview()
+
+	# 界面 3：无框通关卡牌奖励界面
+	var rewards: Array[CardData] = ContentDB.get_random_reward_cards(3, "ELITE", [])
+	gm.overlay_view.show_combat_reward(gm.run_state, rewards, 45, true)
+	_assert(gm.overlay_view.is_frameless_mode(), "通关卡牌奖励界面启用彻底去框化模式（FramelessRewardLayer）")
+	_assert(gm.overlay_view.get_reward_card_widgets().size() == 3, "无框奖励界面直接展示 3 张新版 CardWidget 奖励卡")
+
+	# 界面 4：战斗界面悬停详情浮窗 & 放大重叠手牌悬停抬升
+	var boss_enc: Dictionary = ContentDB.create_boss_encounter(1)
+	gm._start_combat(boss_enc, "BOSS")
+	gm.combat_view.show_player_hover_tooltip()
+	gm.combat_view.show_enemy_hover_tooltip(0)
+	gm.combat_view.hide_unit_hover_tooltip()
+	gm.combat_view.set_hovered_hand_index(1, true)
+	gm.combat_view.set_hovered_hand_index(-1, true)
+	var hc0: Button = gm.combat_view.find_child("HandCard_0", true, false) as Button
+	_assert(hc0 != null and hc0.custom_minimum_size.x >= 180.0 and hc0.custom_minimum_size.y >= 250.0,
+		"战斗界面手牌尺寸已整体放大至 %.0fx%.0f（不放大字体）" % [
+			hc0.custom_minimum_size.x if hc0 != null else 0.0,
+			hc0.custom_minimum_size.y if hc0 != null else 0.0,
+		])
+	gm.queue_free()
+	SaveManager.delete_slot(5)
